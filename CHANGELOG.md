@@ -7,6 +7,10 @@ Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaki
 
 ## Unreleased
 
+- E2E runs record their durations: `e2e-run.mjs` writes `durationMs` (wall clock of the Playwright process) and
+  `playwrightMs` (the report's run time) on every run in `e2e-runs.json`, and `durationMs` on every test. The
+  script's console output is unchanged, so agents read nothing more; `check-e2e` ignores the fields and older runs
+  stay valid. Run `sdd-kit update` to get it.
 - The documentation site in `site/` stays in step with the kit: `npm test` checks that its Install page names the
   current release tag and the pinned OpenSpec version, and that every command on its Commands page exists. A
   `site` workflow builds the site on pull requests and pushes to `main` that change `site/` or `package.json`.

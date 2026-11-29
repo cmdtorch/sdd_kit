@@ -5,13 +5,18 @@
 //   { "runs": [ {
 //       "at": "2026-10-26T10:00:00.000Z",
 //       "retries": 0,                                  the largest `retries` of the Playwright projects
+//       "durationMs": 61234,                           wall-clock ms of the Playwright process (e2e-run.mjs)
+//       "playwrightMs": 58900,                         the run time of the report (stats.duration, rounded), when it has one
 //       "tests": [ { "file": "e2e/export.spec.ts",     project-relative
 //                    "title": "export › two sales", "line": 12,
 //                    "refs": { "cases": [{capability, name}], "scenarios": [{capability, scenario}] },
-//                    "status": "passed" | "failed" | "skipped" } ],
+//                    "status": "passed" | "failed" | "skipped",
+//                    "durationMs": 1200 } ],             the sum of its results' durations, 0 without results
 //       "appState": "<sha256>",                        the project files outside openspec/ and the test folder
 //       "testFiles": { "e2e/export.spec.ts": "<sha256>", ... }   every file of the test folder
 //   } ] }
+//
+// check-e2e reads neither duration: runs recorded without them stay valid.
 //
 // The file list is the markers library's (files git tracks or would track, openspec/ excluded). Inside the
 // test folder, Playwright's own output (test-results/, playwright-report/, blob-report/) and node_modules/
@@ -101,6 +106,13 @@ function specStatus(spec) {
   return 'passed';
 }
 
+/** Duration of one Playwright spec: the sum of the durations of its results over all its tests (projects). */
+function specDuration(spec) {
+  let ms = 0;
+  for (const t of spec.tests ?? []) for (const r of t.results ?? []) ms += Number(r.duration) || 0;
+  return ms;
+}
+
 /** The real path of `p`, or `p` itself when it cannot be resolved (a file that no longer exists). */
 function real(p) {
   try { return realpathSync(p); } catch { return p; }
@@ -119,7 +131,7 @@ function projectRelative(root, abs) {
 
 /**
  * Reads a Playwright JSON report (`--reporter=json`). `cwd` is the folder Playwright ran in. Returns
- * { retries (null when the report names no project), tests: [{file (project-relative), title, line, status}] }.
+ * { retries (null when the report names no project), tests: [{file (project-relative), title, line, status, durationMs}] }.
  */
 export function parsePlaywrightReport(report, { root, cwd }) {
   const config = report?.config ?? {};
@@ -136,6 +148,7 @@ export function parsePlaywrightReport(report, { root, cwd }) {
         title: [...titles, spec.title].filter(Boolean).join(' › '),
         line: Number(spec.line) || 0,
         status: specStatus(spec),
+        durationMs: specDuration(spec),
       });
     }
     for (const child of suite.suites ?? []) walk(child, [...titles, child.title]);
@@ -157,6 +170,6 @@ export function withRefs(root, tests) {
     }
     const content = contents.get(t.file);
     const refs = content === null || !t.line ? { cases: [], scenarios: [] } : refsAbove(content, t.line);
-    return { file: t.file, title: t.title, line: t.line, refs, status: t.status };
+    return { file: t.file, title: t.title, line: t.line, refs, status: t.status, durationMs: t.durationMs };
   });
 }

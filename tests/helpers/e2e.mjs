@@ -8,13 +8,18 @@ import { spawnSync } from 'node:child_process';
 
 /**
  * A Playwright JSON report (the subset of `--reporter=json` the kit reads, in its real shape) for the test
- * folder `dir`. `tests`: [{file (relative to dir), title, line, status: 'expected'|'unexpected'|'skipped'|'flaky'}];
- * only the listed tests ran.
+ * folder `dir`. `tests`: [{file (relative to dir), title, line, status: 'expected'|'unexpected'|'skipped'|'flaky',
+ * durations?}]; only the listed tests ran. `durations` (optional): the duration in ms of each result, one result
+ * per entry (`[]`: no result); without it, one result of 120 ms (two for flaky). `stats` (optional): fields that
+ * replace those of the default stats section (duration 900); `null` leaves the section out.
  */
-export function playwrightReport(dir, tests, { retries = 0 } = {}) {
-  const suites = tests.map(({ file, title, line, status }, k) => {
-    const result = (s, retry) => ({ workerIndex: 0, status: s, duration: 120, errors: [], stdout: [], stderr: [], retry, startTime: '2026-10-26T10:00:00.000Z', attachments: [] });
-    const results = status === 'skipped' ? [result('skipped', 0)] : status === 'unexpected' ? [result('failed', 0)] : status === 'flaky' ? [result('failed', 0), result('passed', 1)] : [result('passed', 0)];
+export function playwrightReport(dir, tests, { retries = 0, stats } = {}) {
+  const suites = tests.map(({ file, title, line, status, durations }, k) => {
+    const result = (s, retry, duration = 120) => ({ workerIndex: 0, status: s, duration, errors: [], stdout: [], stderr: [], retry, startTime: '2026-10-26T10:00:00.000Z', attachments: [] });
+    const finalStatus = status === 'skipped' ? 'skipped' : status === 'unexpected' ? 'failed' : 'passed';
+    const results = durations
+      ? durations.map((d, i) => result(status === 'flaky' && i < durations.length - 1 ? 'failed' : finalStatus, i, d))
+      : status === 'skipped' ? [result('skipped', 0)] : status === 'unexpected' ? [result('failed', 0)] : status === 'flaky' ? [result('failed', 0), result('passed', 1)] : [result('passed', 0)];
     return {
       title: file,
       file,
@@ -24,12 +29,14 @@ export function playwrightReport(dir, tests, { retries = 0 } = {}) {
     };
   });
   const count = (s) => tests.filter((t) => t.status === s).length;
-  return {
+  const report = {
     config: { configFile: join(dir, 'playwright.config.ts'), rootDir: dir, version: '1.48.0', workers: 1, projects: [{ id: 'chromium', name: 'chromium', retries, testDir: dir, outputDir: join(dir, 'test-results'), timeout: 30000 }] },
     suites,
     errors: [],
-    stats: { startTime: '2026-10-26T10:00:00.000Z', duration: 900, expected: count('expected'), skipped: count('skipped'), unexpected: count('unexpected'), flaky: count('flaky') },
+    stats: { startTime: '2026-10-26T10:00:00.000Z', duration: 900, expected: count('expected'), skipped: count('skipped'), unexpected: count('unexpected'), flaky: count('flaky'), ...stats },
   };
+  if (stats === null) delete report.stats;
+  return report;
 }
 
 /** A fake `npx` first on PATH: logs its call and prints the report of FAKE_PW_REPORT; exit 1 when a test failed. */

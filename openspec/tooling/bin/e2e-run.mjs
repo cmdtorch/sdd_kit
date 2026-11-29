@@ -7,8 +7,9 @@
 // Reads e2e.md of the change (the "Tests:" folder and "Start:"), runs `npx playwright test --reporter=json
 // --workers=2 [args]` in the test folder (with E2E_BASE_URL set when the developer starts the application), and appends
 // the run to <change>/e2e-runs.json: the result of each test with the @case / @scenario references above it,
-// the retries setting, and the fingerprints of the project (lib/e2e-runs.mjs). Playwright's exit code is
-// passed through: a run with a failing test is still recorded.
+// the retries setting, the durations of the run and of each test (written only to the file, never printed),
+// and the fingerprints of the project (lib/e2e-runs.mjs). Playwright's exit code is passed through: a run
+// with a failing test is still recorded.
 // Workers: two, so a run does not take the whole machine. E2E_WORKERS replaces the number (a positive whole
 // number or a percentage such as 50%); a --workers or -j argument after `--` wins over both.
 // --state prints the current state id, for "## No new run needed" in e2e.md.
@@ -84,7 +85,9 @@ const reportFile = join(tmp, 'report.json');
 env.PLAYWRIGHT_JSON_OUTPUT_NAME = reportFile;
 const pwArgs = ['playwright', 'test', '--reporter=json', ...workerArgs(passThrough), ...passThrough];
 console.log(`${NAME}: npx ${pwArgs.join(' ')}  (in ${folder}/)`);
+const started = performance.now();
 const res = spawnSync('npx', pwArgs, { cwd, env, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], maxBuffer: 512 * 1024 * 1024 });
+const durationMs = Math.round(performance.now() - started);
 if (res.error) {
   rmSync(tmp, { recursive: true, force: true });
   fail(`could not run npx: ${res.error.message}`);
@@ -112,6 +115,8 @@ const state = projectState(root, folder);
 const run = {
   at: new Date().toISOString(),
   retries: parsed.retries,
+  durationMs,
+  ...(Number.isFinite(report.stats?.duration) ? { playwrightMs: Math.round(report.stats.duration) } : {}),
   tests: withRefs(root, parsed.tests),
   appState: state.appState,
   testFiles: state.testFiles,
