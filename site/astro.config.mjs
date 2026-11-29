@@ -52,6 +52,7 @@ export default defineConfig({
 						{ label: 'Choosing a schema', slug: 'practices/choosing-a-schema' },
 						{ label: 'Answering questions', slug: 'practices/answering-questions' },
 						{ label: 'Tests that prove', slug: 'practices/tests-that-prove' },
+						{ label: 'Keeping a change fast', slug: 'practices/keeping-it-fast' },
 					],
 				},
 				{
