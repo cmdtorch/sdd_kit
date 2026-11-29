@@ -214,11 +214,15 @@ command line (`--change <name>`, `--json`) and is called by the hooks.
   positive whole number or a percentage such as `50%`) replaces the number, a `--workers` or `-j` argument after
   `--` wins over both, and an invalid `E2E_WORKERS` ends the script before Playwright starts, without a recorded
   run. It appends the run to the change's `e2e-runs.json`: per test its file,
-  title, status and the `@case` / `@scenario` references above it, the retries setting, a SHA-256 of the
+  title, status, the `@case` / `@scenario` references above it and its duration (`durationMs`, the sum of its
+  results in the report), the retries setting, the duration of the run (`durationMs`, the wall clock of the
+  Playwright process; `playwrightMs`, the report's `stats.duration` when it has one), a SHA-256 of the
   application files (outside `openspec/` and the test folder) and one per file of the test folder (Playwright
   output and `node_modules/` skipped). A failed run is recorded too. A result stays valid until the application,
   its own test file or a shared file of the test folder changes; `--state` prints the current state id for
-  `## No new run needed`. The archive trusts only this file.
+  `## No new run needed`. The archive trusts only this file. The durations cost no run and no output: they come
+  from the report and the clock around the one Playwright process, the console output does not show them, and
+  `check-e2e` ignores them, so runs recorded without them stay valid.
 - **Start check.** `openspec/tooling/bin/start-check.mjs --change <name> --start "<command>" --url <address>
   [--stop "<command>"]` starts the application with the project's command (through `sh -c`, in its own process
   group), requests the address every 2 seconds for up to 2 minutes (`--interval`, `--timeout`), passes on a status
@@ -374,7 +378,7 @@ Shared libraries in `openspec/tooling/lib/`, used by the checks and hooks:
 | `openspec/tooling/lib/test-cases.mjs` | parser for `test-cases.md` and `reviews/test-cases-review.md` |
 | `openspec/tooling/lib/ui-inventory.mjs` | the `sources/ui/` folder (UI mode, accepted formats) and the parser for `ui-inventory.md` |
 | `openspec/tooling/lib/e2e-record.mjs` | parser for the E2E stage record `e2e.md` |
-| `openspec/tooling/lib/e2e-runs.mjs` | `e2e-runs.json`: the Playwright JSON report of a run, the fingerprints of the application and the test folder, the state id |
+| `openspec/tooling/lib/e2e-runs.mjs` | `e2e-runs.json`: the Playwright JSON report of a run (with the duration of each test), the fingerprints of the application and the test folder, the state id |
 | `openspec/tooling/lib/reviews.mjs` | review input and review status |
 | `openspec/tooling/lib/apply-report.mjs` | parser for the implementation report `apply-report.md`, incl. its `## Repository: <name>` sections with `Command:` / `Result:` lines and the optional `## Subagent runs` lines |
 | `openspec/tooling/lib/start-check.mjs` | the name of the start-check record `start-check.json`; `startCheckStatus` / `startCheckPassed` read it (`passed`, `failed`, `none`) for `start-check.mjs --status` |

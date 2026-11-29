@@ -359,9 +359,9 @@ describe('e2e-runs library', () => {
     const { retries, tests } = parsePlaywrightReport(report, { root, cwd: '/p/e2e' });
     assert.equal(retries, 2);
     assert.deepEqual(tests, [
-      { file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, status: 'failed' },
-      { file: 'e2e/two-sales.spec.ts', title: 'March › inner', line: 9, status: 'passed' },
-      { file: 'e2e/empty-month.spec.ts', title: 'exports an empty month', line: 5, status: 'skipped' },
+      { file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, status: 'failed', durationMs: 240 },
+      { file: 'e2e/two-sales.spec.ts', title: 'March › inner', line: 9, status: 'passed', durationMs: 0 },
+      { file: 'e2e/empty-month.spec.ts', title: 'exports an empty month', line: 5, status: 'skipped', durationMs: 120 },
     ]);
     assert.equal(parsePlaywrightReport({ config: {}, suites: [] }, { root, cwd: '/p/e2e' }).retries, null);
     report.config.projects.push({ ...report.config.projects[0], id: 'firefox', name: 'firefox', retries: 0 });
@@ -391,6 +391,22 @@ describe('e2e-runs library', () => {
     const report = { config: { projects: [{ retries: 0 }] }, suites: [{ title: 'x.spec.ts', file: join(base, 'other', 'x.spec.ts'), specs: [{ title: 'x', file: join(base, 'other', 'x.spec.ts'), line: 1, tests: [{ status: 'expected' }] }] }] };
     const { tests } = parsePlaywrightReport(report, { root: join(base, 'project'), cwd: join(base, 'project') });
     assert.deepEqual(tests.map((t) => t.file), ['../other/x.spec.ts']);
+  });
+
+  // @scenario e2e/stage :: Test durations of several results are added
+  test('parsePlaywrightReport: the duration of a test is the sum of its results', () => {
+    const report = playwrightReport('/p/e2e', [{ ...SPECS.two, status: 'flaky', durations: [700, 300] }]);
+    const { tests } = parsePlaywrightReport(report, { root: '/p', cwd: '/p/e2e' });
+    assert.deepEqual(tests.map((t) => [t.title, t.durationMs]), [['exports two sales', 1000]]);
+    report.suites[0].specs[0].tests.push({ ...report.suites[0].specs[0].tests[0], projectId: 'firefox', projectName: 'firefox' });
+    assert.equal(parsePlaywrightReport(report, { root: '/p', cwd: '/p/e2e' }).tests[0].durationMs, 2000, 'the results of every project are added');
+  });
+
+  // @scenario e2e/stage :: Skipped test without results
+  test('parsePlaywrightReport: a skipped test without results has duration 0', () => {
+    const report = playwrightReport('/p/e2e', [{ ...SPECS.two, status: 'expected', durations: [1200] }, { ...SPECS.empty, status: 'skipped', durations: [] }]);
+    const { tests } = parsePlaywrightReport(report, { root: '/p', cwd: '/p/e2e' });
+    assert.deepEqual(tests.map((t) => [t.title, t.status, t.durationMs]), [['exports two sales', 'passed', 1200], ['exports an empty month', 'skipped', 0]]);
   });
 
   test('projectState: the app state leaves out the test folder; test files are fingerprinted one by one', () => {
@@ -427,8 +443,8 @@ describe('e2e-run.mjs (design D3)', () => {
     assert.match(one.at, /^\d{4}-\d\d-\d\dT/);
     assert.equal(one.retries, 0);
     assert.deepEqual(one.tests, [
-      { file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { cases: [{ capability: CAP, name: TWO }], scenarios: [] }, status: 'passed' },
-      { file: 'e2e/empty-month.spec.ts', title: 'exports an empty month', line: 5, refs: { cases: [{ capability: CAP, name: EMPTY }], scenarios: [] }, status: 'failed' },
+      { file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { cases: [{ capability: CAP, name: TWO }], scenarios: [] }, status: 'passed', durationMs: 120 },
+      { file: 'e2e/empty-month.spec.ts', title: 'exports an empty month', line: 5, refs: { cases: [{ capability: CAP, name: EMPTY }], scenarios: [] }, status: 'failed', durationMs: 120 },
     ]);
     const now = projectState(root, 'e2e');
     assert.equal(one.appState, now.appState);
@@ -444,6 +460,54 @@ describe('e2e-run.mjs (design D3)', () => {
     assert.equal(runsOf(root).at(-1).retries, 2, 'the retries setting of the Playwright config is recorded');
     assert.match(retried.out, /retries 2;/);
     assert.match(retried.out, /retries must be 0/);
+  });
+
+  // @scenario e2e/stage :: Run and tests carry their durations
+  test('records the durations of the run and of each test', () => {
+    const root = e2eProject();
+    const report = playwrightReport(join(root, 'e2e'), [{ ...SPECS.two, status: 'expected', durations: [1200] }], { stats: { duration: 987654 } });
+    const r = e2eRun(root, report);
+    assert.equal(r.code, 0, r.err);
+    const [one] = runsOf(root);
+    assert.equal(one.playwrightMs, 987654);
+    assert.ok(Number.isInteger(one.durationMs) && one.durationMs >= 0 && one.durationMs < 60000, `durationMs is ${one.durationMs}`);
+    assert.notEqual(one.durationMs, one.playwrightMs, 'durationMs is the wall clock, not stats.duration');
+    assert.deepEqual(one.tests.map((t) => [t.title, t.durationMs]), [['exports two sales', 1200]]);
+
+    const failing = e2eRun(root, playwrightReport(join(root, 'e2e'), [{ ...SPECS.two, status: 'unexpected', durations: [800] }], { stats: { duration: 1500 } }));
+    assert.equal(failing.code, 1);
+    const last = runsOf(root).at(-1);
+    assert.equal(last.playwrightMs, 1500, 'a failing run carries its durations too');
+    assert.ok(Number.isInteger(last.durationMs) && last.durationMs >= 0);
+    assert.equal(last.tests[0].durationMs, 800);
+
+    e2eRun(root, playwrightReport(join(root, 'e2e'), [{ ...SPECS.two, status: 'expected', durations: [100] }], { stats: { duration: 5000.6 } }));
+    assert.equal(runsOf(root).at(-1).playwrightMs, 5001, 'a fractional stats.duration is rounded to whole milliseconds');
+  });
+
+  // @scenario e2e/stage :: Report without a run time
+  test('a report without stats records durationMs and no playwrightMs', () => {
+    const root = e2eProject();
+    const r = e2eRun(root, playwrightReport(join(root, 'e2e'), [{ ...SPECS.two, status: 'expected' }], { stats: null }));
+    assert.equal(r.code, 0, r.err);
+    const [one] = runsOf(root);
+    assert.ok(Number.isInteger(one.durationMs) && one.durationMs >= 0 && one.durationMs < 60000, `durationMs is ${one.durationMs}`);
+    assert.equal('playwrightMs' in one, false);
+  });
+
+  // @scenario e2e/stage :: Console output has no durations
+  test('the console output states no duration', () => {
+    const root = e2eProject();
+    const report = playwrightReport(join(root, 'e2e'), [{ ...SPECS.two, status: 'expected', durations: [1200] }, { ...SPECS.empty, status: 'expected', durations: [800] }], { stats: { duration: 5000 } });
+    const r = e2eRun(root, report);
+    assert.equal(r.code, 0, r.err);
+    const lines = r.out.trimEnd().split('\n');
+    assert.equal(lines.length, 3, r.out);
+    assert.match(lines[0], /^sdd-kit e2e-run: npx playwright test --reporter=json --workers=2 {2}\(in e2e\/\)$/);
+    assert.match(lines[1], /^sdd-kit e2e-run: 2 test\(s\): 2 passed, 0 failed, 0 skipped; retries 0; state [0-9a-f]{8}$/);
+    assert.equal(lines[2], `sdd-kit e2e-run: run recorded in ${C}/${RUNS_FILE}`);
+    // the state id is hex and could contain the digits of a duration by chance
+    for (const line of lines) assert.doesNotMatch(line.replace(/state [0-9a-f]{8}$/, 'state'), /\d+\s*(ms|s)\b|duration|5000|1200|800/i);
   });
 
   test('sets E2E_BASE_URL when the developer starts the application', () => {
@@ -676,6 +740,27 @@ describe('check-e2e archive checks (design D4)', () => {
     writeFileSync(join(root, C, RUNS_FILE), JSON.stringify(runs, null, 2));
     const ok = archive(root);
     assert.equal(ok.ok, true, errors(ok).join('\n'));
+  });
+
+  // @scenario e2e/stage :: Old run without durations passes
+  test('a run recorded without durations passes the archive checks', () => {
+    const root = e2eProject({ cases: [{ name: TWO, labels: 'automated, e2e' }] });
+    const now = projectState(root, 'e2e');
+    const runs = {
+      runs: [
+        {
+          at: '2026-10-26T10:00:00.000Z',
+          retries: 0,
+          tests: [{ file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { cases: [{ capability: CAP, name: TWO }], scenarios: [] }, status: 'passed' }],
+          appState: now.appState,
+          testFiles: now.testFiles,
+        },
+      ],
+    };
+    writeFileSync(join(root, C, RUNS_FILE), JSON.stringify(runs, null, 2));
+    const r = archive(root);
+    assert.equal(r.ok, true, errors(r).join('\n'));
+    assertNoError(r, /2026-10-26T10:00:00\.000Z|duration/i);
   });
 
   // @scenario e2e/stage :: Rerun of a test fixed in its own file completes the stage

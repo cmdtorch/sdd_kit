@@ -185,8 +185,9 @@ node openspec/tooling/bin/e2e-run.mjs --change <change> -- -g "two sales"    # b
   with two workers, so the machine does not lag; the developer sets another number with `E2E_WORKERS` (`4`,
   `50%`) or with `--workers` after `--`. It sets `E2E_BASE_URL` for `Start: developer at <url>`, and appends the
   run to `e2e-runs.json` in the change:
-  each test with its file, title, status and references, the retries setting, and fingerprints of the project.
-  A failing run is recorded too.
+  each test with its file, title, status, references and duration, the retries setting, the duration of the run,
+  and fingerprints of the project. A failing run is recorded too. The durations are only in the file: the
+  script's output does not show them.
 - **Never edit `e2e-runs.json`** and never record a result another way: the archive trusts only this file, and
   it is reviewed in the pull request. Do not run `npx playwright test` directly for results that should count.
 - **The E2E tests never run at the same time as another test suite**: start them only after the full suite and
