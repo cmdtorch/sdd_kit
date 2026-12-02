@@ -16,16 +16,17 @@
 //       "testFiles": { "e2e/export.spec.ts": "<sha256>", ... }   every file of the test folder
 //   } ] }
 //
-// check-e2e reads neither duration: runs recorded without them stay valid.
+// check-e2e reads neither duration: runs recorded without them stay valid. It counts every test file recorded
+// by a run of any change, active or archived (recordedTestFiles), as a test's own file, not a shared one.
 //
 // The file list is the markers library's (files git tracks or would track, openspec/ excluded). Inside the
 // test folder, Playwright's own output (test-results/, playwright-report/, blob-report/) and node_modules/
 // are not fingerprinted.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { listProjectFiles, isUnder, refsAbove } from './markers.mjs';
-import { changeDir } from './project.mjs';
+import { changeDir, listChanges } from './project.mjs';
 
 export const RUNS_FILE = 'e2e-runs.json';
 export const STATE_ID_LENGTH = 8;
@@ -84,6 +85,20 @@ export function readRuns(root, change) {
   } catch (e) {
     return { runs: [], error: `${RUNS_FILE} is not valid JSON (${e.message})`, file: p };
   }
+}
+
+/**
+ * Every test file recorded by a run of any change, active or archived (`archive/<name>`): a Set of
+ * project-relative paths. A run file that cannot be read adds nothing.
+ */
+export function recordedTestFiles(root) {
+  const archive = join(root, 'openspec', 'changes', 'archive');
+  const archived = existsSync(archive) ? readdirSync(archive).filter((n) => statSync(join(archive, n)).isDirectory()).map((n) => `archive/${n}`) : [];
+  const files = new Set();
+  for (const change of [...listChanges(root), ...archived]) {
+    for (const run of readRuns(root, change).runs) for (const t of run.tests ?? []) if (t && typeof t.file === 'string') files.add(t.file);
+  }
+  return files;
 }
 
 /** Appends one run to the change's e2e-runs.json; returns the file path. */

@@ -240,7 +240,9 @@ On a change stamped 0.5.0 or later the main agent runs the full suite itself and
 - **Never weaken quality to get green.** Do not delete tests, skip them, mark them as expected failures,
   loosen assertions, lower thresholds or edit a test so it matches wrong behaviour. Change a test only
   when the test itself is wrong, and say why. Weakening a test needs the developer's explicit consent and goes
-  under "Weakened tests" in `apply-report.md` (`openspec/protocols/apply.md` §6).
+  under "Weakened tests" in `apply-report.md` (`openspec/protocols/apply.md` §6). An E2E test of an archived
+  change is deleted only in the pruning of that change, with the developer's consent
+  (`openspec/protocols/e2e.md` §13).
 - **At most two fix attempts** per failure (an E2E test of the E2E stage gets three,
   `openspec/protocols/e2e.md` §8). Then stop and ask the human. Give the options and their
   consequences (cost, risk, what stays unverified). Giving up on a target is the human's decision,

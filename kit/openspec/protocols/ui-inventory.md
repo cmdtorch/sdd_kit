@@ -198,8 +198,12 @@ ground a statement, e.g. "Export button on the orders list [Q3][U1]".
   `verification-plan.md`) and the archive are blocked. If no scenario covers an element, add one to the specs.
 - **Mock scenarios state what the user sees** and what does not happen: "**THEN** the message "Sharing is
   coming soon" is shown **AND** nothing is shared" — not just "nothing happens". The spec reviewer judges this.
-- **Test-case schemas:** every test case under a scenario that a built element names carries the `e2e` label,
-  alone or with others (`automated, e2e`).
+- **Test-case schemas:** on a change stamped 0.9.0 or later at least one test case under a scenario that a built
+  element names carries the `e2e` label, alone or with others (`automated, e2e`): the case of its main path. Its
+  other cases follow the `e2e` label rule (`openspec/protocols/test-cases.md` §2), so a boundary value under it is
+  `automated` only. On a change stamped below 0.9.0 or without the stamp every test case under such a scenario
+  carries it. `check-test-cases` reports a scenario without an `e2e` case (on earlier changes: a case without
+  the label).
 
 ## 7. Late, replaced and deleted screenshots
 

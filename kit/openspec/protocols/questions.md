@@ -156,7 +156,9 @@ loading); a screenshot added or replaced later gets its questions in the current
 On a web application in a monorepo the Main round also asks whether the change needs E2E tests through the web
 interface and against which backend (the real one started locally, or stubbed responses); a mobile application,
 a backend-only change and a frontend whose backend lives in another repository get no E2E and no question
-(`openspec/protocols/e2e.md` §1).
+(`openspec/protocols/e2e.md` §1). On a change stamped 0.9.0 or later its `Why this is asked:` names the rule: E2E
+checks only that the frontend and the real backend work together; everything else is tested below the interface
+(`openspec/protocols/e2e.md` §6).
 
 ### How many questions
 

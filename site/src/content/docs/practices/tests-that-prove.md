@@ -29,6 +29,24 @@ The archive is blocked until every automated scenario has a marked test.
 
 During apply the tests of a task group come before its code. A test that has never failed has not shown it can.
 
+## E2E: the frontend with the real backend
+
+Browser tests (Playwright) check only what the tests below the interface cannot: that the frontend and the real
+backend work together. On changes stamped 0.9.0 or later a case or scenario gets E2E only for the main path of the
+feature, access rights on a screen, or data updated across screens. Field validation, boundary values,
+calculation variants, sorting and filters are tested below the interface. A capability usually needs one to three
+E2E tests; with more, the agent shows you the list with a reason for each.
+
+Until a change is archived its E2E tests are never deleted or weakened. Right after the archive the agent prunes
+them:
+
+- it keeps the main-path tests and tags them `@regression`;
+- it lists every other test with the test below the interface that covers the same case, or "not covered";
+- it deletes nothing before you agree, and a "not covered" test only when you name it;
+- it records the result in the archived change's `e2e.md`.
+
+For tests that piled up before, run `/sdd:e2e-prune`.
+
 ## The reviewer's question
 
 Before apply finishes, a test reviewer reads every scenario next to its tests and asks: **would this test fail

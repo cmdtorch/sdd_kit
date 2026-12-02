@@ -197,7 +197,7 @@ export function doctor(root, { nodeVersion = process.versions.node } = {}) {
 
   const settings = join(root, '.claude', 'settings.json');
   const st = existsSync(settings) ? readFileSync(settings, 'utf8') : '';
-  const hooks = ['session-start', 'answers-gate', 'archive-gate', 'boundary-guard', 'artifact-feedback', 'schema-starter', 'test-cases-run-limit', 'planning-continue', 'planning-prompt'].filter((h) => !st.includes(`openspec/tooling/hooks/${h}.mjs`));
+  const hooks = ['session-start', 'answers-gate', 'archive-gate', 'boundary-guard', 'artifact-feedback', 'e2e-prune-reminder', 'schema-starter', 'test-cases-run-limit', 'planning-continue', 'planning-prompt'].filter((h) => !st.includes(`openspec/tooling/hooks/${h}.mjs`));
   if (hooks.length) add('error', 'hooks', `kit hooks missing in .claude/settings.json: ${hooks.join(', ')}`, `npx github:cmdtorch/sdd_kit#v${kit.kitVersion} update`);
   else add('ok', 'hooks', 'kit hooks registered in .claude/settings.json');
 

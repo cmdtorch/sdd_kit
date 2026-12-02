@@ -7,7 +7,12 @@
 //   stubbed backend or skipped; unless skipped, the E2E test folder ("Tests:") and how the application is
 //   started ("Start: command <cmd>" or "Start: developer at <url>") are recorded; every accepted case has a
 //   reason; every screens row has a known result and an accepted difference has a reason; list items of
-//   "## Scenarios" and "## No new run needed" are well formed. A change without e2e.md has nothing to check.
+//   "## Scenarios" and "## No new run needed" are well formed; a "## Pruning" section (written after the archive,
+//   e2e.md §13) has the status done or postponed, and its entries are keep, delete or later, each deleted test
+//   with "covered by <file>:<line>", "not covered — consent: <words>" or "snapshot step". A change without e2e.md
+//   has nothing to check.
+// --change archive/<name> checks an archived change, in format mode only (the pruning record); archive mode
+//   there is a usage error. Nothing else of the kit looks at archived changes.
 // --mode archive (run by the archive gate): the decision — on clarify-ai-qa / clarify-qa e2e.md is
 //   required (the E2E decision is missing without it); on clarify / lean a change without e2e.md does not
 //   use E2E; then the format checks, plus, unless E2E is skipped:
@@ -20,7 +25,9 @@
 //   results — every covered case or scenario that is not under "## Accepted cases" has a valid passed
 //     latest result. A result is valid while project files outside the test folder are unchanged since its
 //     run (or the current state is listed under "## No new run needed"), its own test file is unchanged, and
-//     every shared file of the test folder (a file no recorded test lives in) is unchanged;
+//     every shared file of the test folder is unchanged. A file some test lives or lived in, recorded by a run
+//     of any change, active or archived, is a test's own file, not a shared one: deleting or tagging the tests
+//     of an archived change in the pruning invalidates no result of a test elsewhere;
 //   screens — in UI mode (a screenshot in sources/ui/), every screenshot has a "## Screens" row, and no row
 //     has the result `differences` (an open difference); `accepted` with a reason passes. Without
 //     screenshots there is no visual check.
@@ -32,8 +39,8 @@
 // Skipped for schemas outside the kit.
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseE2eRecord, E2E_FILE, MODES, SKIPPED, SCREEN_RESULTS, ACCEPTED, DIFFERENCES } from '../lib/e2e-record.mjs';
-import { RUNS_FILE, normFolder, projectState, readRuns, stateId } from '../lib/e2e-runs.mjs';
+import { parseE2eRecord, E2E_FILE, MODES, SKIPPED, SCREEN_RESULTS, ACCEPTED, DIFFERENCES, PRUNING_STATUSES, PRUNING_KINDS } from '../lib/e2e-record.mjs';
+import { RUNS_FILE, normFolder, projectState, readRuns, recordedTestFiles, stateId } from '../lib/e2e-runs.mjs';
 import { collectCaseRefs, collectMarkers } from '../lib/markers.mjs';
 import { parseTestCases, TEST_CASES_FILE } from '../lib/test-cases.mjs';
 import { loadChangeDeltas, changeScenarios } from '../lib/spec-parser.mjs';
@@ -48,8 +55,10 @@ export const E2E_CHECK_MODES = ['format', 'archive'];
 const USAGE = `Usage: check-e2e --change <name> [--mode format|archive] [--root <dir>] [--json]
 
 Checks openspec/changes/<name>/${E2E_FILE}, the E2E stage record: the mode, the E2E test folder, how the
-application is started, reasons of accepted cases and differences, results of the screenshot comparison.
---mode archive runs the checks of the archive gate.`;
+application is started, reasons of accepted cases and differences, results of the screenshot comparison, the
+pruning record. --mode archive runs the checks of the archive gate. --change archive/<name> checks an archived
+change, in format mode only.`;
+const ARCHIVED = /^archive\//;
 
 const list = (values) => values.join(', ');
 
@@ -116,6 +125,35 @@ function checkFormat({ record: r, file, f }) {
       f.error(file, row.line, `screenshot \`${row.screenshot}\` has unknown result "${row.resultRaw}" (allowed: ${list(SCREEN_RESULTS)})`);
     } else if (row.result === ACCEPTED && !row.reason) {
       f.error(file, row.line, `the difference of screenshot \`${row.screenshot}\` is accepted, but the reason is missing`, 'write the reason the developer gave in the Reason column');
+    }
+  }
+}
+
+/** The pruning record of an archived change (design D3); no "## Pruning" section is fine. */
+function checkPruning({ record: r, file, f }) {
+  const p = r.pruning;
+  if (!p) return;
+  if (p.statusLine === null) {
+    f.error(file, p.line, `the pruning has no "Status:" line (allowed: ${list(PRUNING_STATUSES)})`, 'write "Status: done" after the pruning, or "Status: postponed" when the developer declined it (openspec/protocols/e2e.md §13)');
+  } else if (p.status === null) {
+    f.error(file, p.statusLine, `the pruning status is empty (allowed: ${list(PRUNING_STATUSES)})`);
+  } else if (!PRUNING_STATUSES.includes(p.status)) {
+    f.error(file, p.statusLine, `unknown pruning status "${p.statusRaw}" (allowed: ${list(PRUNING_STATUSES)})`);
+  }
+  for (const m of p.malformed) {
+    f.error(file, m.line, `pruning entry "${m.text}" is not \`<kind>: <file> :: <title>\` (kinds: ${list(PRUNING_KINDS)})`);
+  }
+  for (const e of p.entries) {
+    const test = `"${e.title}" (${e.file})`;
+    if (!PRUNING_KINDS.includes(e.kind)) {
+      f.error(file, e.line, `unknown pruning entry "${e.kind}" for test ${test} (allowed: ${list(PRUNING_KINDS)})`);
+      continue;
+    }
+    if (e.kind !== 'delete') continue;
+    if (!e.ending.type) {
+      f.error(file, e.line, `deleted test ${test} does not say how it is covered: end it with "covered by <file>:<line>", "not covered — consent: <the developer's words>" or "snapshot step"`);
+    } else if (e.ending.type === 'not covered' && !e.ending.consent) {
+      f.error(file, e.line, `deleted test ${test} is not covered below the interface and has no consent of the developer`, 'write "not covered — consent: <the developer\'s words>", or keep the test (openspec/protocols/e2e.md §13)');
     }
   }
 }
@@ -219,8 +257,9 @@ function checkRuns(ctx) {
     );
   }
 
-  // a test file is a file some recorded test lives in; every other file of the folder is shared
-  const testFiles = new Set(runs.flatMap((run) => (run.tests ?? []).map((t) => t.file)));
+  // a test file is a file some test recorded by any change's run lives or lived in; every other file of the
+  // folder is shared (design D5: the pruning of another change invalidates no result here)
+  const testFiles = new Set([...runs.flatMap((run) => (run.tests ?? []).map((t) => t.file)), ...recordedTestFiles(root)]);
   const accepted = new Set(r.accepted.map((a) => `${a.capability}\0${a.name}`));
   const retryRuns = new Set();
   for (const item of ctx.items ?? []) {
@@ -284,7 +323,7 @@ function checkScreens(ctx) {
 }
 
 /** Steps of each check mode, in order; every step gets the same context. */
-const FORMAT_STEPS = [checkFormat, checkRootFolder];
+const FORMAT_STEPS = [checkFormat, checkRootFolder, checkPruning];
 const ARCHIVE_STEPS = [...FORMAT_STEPS, checkCoverage, checkRuns, checkScreens];
 const STEPS = { format: FORMAT_STEPS, archive: ARCHIVE_STEPS };
 
@@ -292,6 +331,7 @@ const STEPS = { format: FORMAT_STEPS, archive: ARCHIVE_STEPS };
 export function checkE2e({ root, change, mode = 'format' }) {
   if (!change) throw new UsageError('--change is required');
   if (!E2E_CHECK_MODES.includes(mode)) throw new UsageError(`--mode must be one of ${list(E2E_CHECK_MODES)} (got "${mode}")`);
+  if (mode === 'archive' && ARCHIVED.test(change)) throw new UsageError(`archive mode does not apply to the archived change "${change}": an archived change is checked in format mode only`);
   const dir = changeDir(root, change);
   if (!existsSync(dir)) throw new UsageError(`change "${change}" not found at ${dir}`);
   const schema = changeSchema(root, change);

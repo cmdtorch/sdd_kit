@@ -5,8 +5,53 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
-## Unreleased
+## 0.9.0 — 2026-12-02
 
+Fewer E2E tests: E2E checks only what the tests below the interface cannot, that the frontend and the real backend
+work together on the user's main path. Fewer cases get an E2E test at planning, and after the archive the change's
+E2E tests are pruned to the main-path ones, with the developer's consent.
+
+The planning rules (the `e2e` label, the scenarios listed for E2E, the 1–3 guide and the reviewer's finding) apply
+to changes stamped 0.9.0 or later; changes started with an older kit keep their planning. Pruning applies to every
+archived kit change with E2E tests.
+
+Upgrading: team lead runs `npx github:cmdtorch/sdd_kit#v0.9.0 update`, reviews the diff (a new `PostToolUse` hook
+`e2e-prune-reminder` in `.claude/settings.json`, the new script `e2e-prune.mjs`, the command `/sdd:e2e-prune`,
+changed protocols and the `test-cases-reviewer` agent) and commits. In a project that already holds E2E tests, run
+`/sdd:e2e-prune` once to prune the tests of changes archived before.
+
+- **Fewer E2E cases at planning**: a case gets the `e2e` label, and a scenario is listed for E2E on `clarify` /
+  `lean`, only when it checks the frontend together with the real backend: the main path of a feature, access
+  rights on a screen, data updated across screens. Field validation, boundary values, calculation variants,
+  sorting and filters are tested below the interface (`test-cases.md`, `questions.md`, `e2e.md` §6).
+- **A guide of 1–3 E2E items per capability**: with more, the agent shows the list to the developer with the reason
+  for each one, at the end of the test-cases stage or with the scenario list before the E2E tests are written.
+- **The AI QA reviewer checks the rule**: `test-cases-reviewer` reports an `e2e` label on a case that does not need
+  the interface with the real backend as a `major` finding, so the review loop removes it and the case stays
+  `automated`.
+- **One `e2e` case per UI scenario**: on the test-case schemas in UI mode, a change stamped 0.9.0 or later needs at
+  least one `e2e` case per scenario that a built element of `ui-inventory.md` names, not every case
+  (`check-test-cases`, `ui-inventory.md` §6, the case instructions of `clarify-ai-qa` and `clarify-qa`); changes
+  stamped earlier keep the per-case rule. The reviewer does not report the only `e2e` case of such a scenario.
+- **Pruning after the archive**: after a successful `openspec archive` of a change whose `e2e.md` names a test
+  folder and is not skipped, the new hook `e2e-prune-reminder` tells the agent to prune (it never blocks and changes
+  no file). `node openspec/tooling/bin/e2e-prune.mjs --change archive/<name>` lists the change's E2E tests (those
+  its runs recorded), the tests below the interface that carry the same `@case` / `@scenario` reference, and the
+  tests left for later because an open change needs their file; it writes no file. The agent splits the tests into
+  keep (the main path, tagged `@regression`) and delete; a deleted test is covered below the interface, a snapshot
+  step of the visual check, or "not covered" with the developer's explicit consent. Nothing is deleted before the
+  developer agrees (`e2e.md` §13); git history keeps the deleted tests.
+- **The `## Pruning` record** in the archived `e2e.md`: `Status: done` or `postponed` and one `keep`, `delete` or
+  `later` entry per test. `check-e2e --change archive/<name>` checks it in format mode, artifact-feedback runs that
+  check when an archived `e2e.md` is written, and an archive from before the pruning passes. Coverage is still
+  checked only before the archive: no check, hook or `doctor` reports a deleted E2E test of an archived change.
+- **`/sdd:e2e-prune [<change>]`**: prunes one archived change by name, or, without a name, every archived change
+  still to prune (`e2e-prune.mjs --pending`), one at a time, each with its own list and consent.
+- **Results of open changes stay valid**: a test file recorded by a run of any change, active or archived, is a
+  test's own file, not a shared one, so deleting or tagging the tests of an archived change invalidates no E2E
+  result of an open change.
+- "Never skip, delete or weaken a test" (`e2e.md` §8, `testing.md` §7) holds until the archive; the pruning is its
+  only exception.
 - E2E runs record their durations: `e2e-run.mjs` writes `durationMs` (wall clock of the Playwright process) and
   `playwrightMs` (the report's run time) on every run in `e2e-runs.json`, and `durationMs` on every test. The
   script's console output is unchanged, so agents read nothing more; `check-e2e` ignores the fields and older runs

@@ -7,7 +7,9 @@
 //   unique within a capability, every case has Given/When/Then steps and verification labels
 //   (automated, e2e, manual), every remark has the status open, closed or reopened. In UI mode
 //   (openspec/protocols/ui-inventory.md) every case under a scenario named by an `in scope` or `mock`
-//   element of ui-inventory.md carries the `e2e` label. On a change stamped with the kit version (x-sdd-kit),
+//   element of ui-inventory.md carries the `e2e` label; on a change stamped 0.9.0 or later (UI_E2E_VERSION) at least
+//   one case of such a scenario does, and its other cases follow the `e2e` label rule of
+//   openspec/protocols/test-cases.md §2. On a change stamped with the kit version (x-sdd-kit),
 //   a case labelled `manual` needs a "Manual reason:" line starting with `cannot be automated:` or
 //   `dangerous:` (rule 'manual-reason'; --stage makes it block design.md).
 // --stage: also the completion of the test-cases stage (gate before writing design.md):
@@ -20,7 +22,7 @@ import { join } from 'node:path';
 import { loadChangeDeltas, changeScenarios } from '../lib/spec-parser.mjs';
 import { parseTestCases, parseCaseReview, openRemarks, isListed, TEST_CASES_FILE, CASE_REVIEW, LABELS, REMARK_STATUSES, HANDED_OVER } from '../lib/test-cases.mjs';
 import { scanUiFolder, isUiMode, parseInventory, allElements, INVENTORY_FILE, BUILT_DECISIONS } from '../lib/ui-inventory.mjs';
-import { changeDir, changeSchema, readChangeFile, hasTestCases, isStamped, TEST_CASE_SCHEMAS } from '../lib/project.mjs';
+import { changeDir, changeSchema, changeKitVersion, readChangeFile, hasTestCases, isStamped, versionAtLeast, TEST_CASE_SCHEMAS } from '../lib/project.mjs';
 import { manualReasonProblem, MANUAL_REASONS } from '../lib/plan.mjs';
 import { makeReport, skippedReport, findingsFor, runCli, isMain, UsageError } from '../lib/report.mjs';
 
@@ -32,6 +34,9 @@ scenario, steps, labels and remark statuses. With --stage it also checks that th
 complete (AI QA findings settled, hand-over to QA on clarify-qa, no open remark, "Looks correct").`;
 
 const CRITICAL = ['blocker', 'major'];
+/** From this kit version a scenario of a built UI element needs one `e2e` case, not every case (e2e.md §6). */
+export const UI_E2E_VERSION = '0.9.0';
+const elementList = (elements) => `UI element${elements.length > 1 ? 's' : ''} ${elements.map((e) => `"${e}"`).join(', ')}`;
 const quote = (s, max = 60) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
 /** Runs the check. Options: { root, change, stage? }. */
@@ -86,11 +91,15 @@ export function checkTestCases({ root, change, stage = false }) {
   // --- cases: names, labels, steps ---------------------------------------------------------------
   const uiElements = uiElementsByScenario(root, change, dir);
   const stamped = isStamped(root, change);
+  const oneE2ePerUiScenario = versionAtLeast(changeKitVersion(root, change), UI_E2E_VERSION);
   const starts = MANUAL_REASONS.map((p) => `"${p}"`).join(' or ');
   for (const cap of doc.capabilities) {
     const seen = new Map();
     for (const sc of cap.scenarios) {
       const elements = uiElements.get(`${cap.name} :: ${sc.name}`);
+      if (elements && oneE2ePerUiScenario && sc.cases.length && !sc.cases.some((c) => (c.labels ?? []).includes('e2e'))) {
+        f.error(file, sc.line, `scenario "${sc.name}" (${cap.name}) covers the ${elementList(elements)}; at least one of its cases needs the \`e2e\` label`, 'label its main-path case "automated, e2e"; its other cases follow the e2e label rule (openspec/protocols/test-cases.md §2)');
+      }
       for (const c of sc.cases) {
         if (seen.has(c.name)) f.error(file, c.line, `duplicate test case name "${c.name}" in ${cap.name} (first at line ${seen.get(c.name)})`, 'case names must be unique within a capability');
         else seen.set(c.name, c.line);
@@ -100,8 +109,8 @@ export function checkTestCases({ root, change, stage = false }) {
           for (const l of c.labels.filter((x) => !LABELS.includes(x))) {
             f.error(file, c.labelsLine, `test case "${c.name}" (${cap.name}) has unknown label "${l}" (allowed: ${LABELS.join(', ')})`, 'the unit / integration level belongs to the verification plan, not the test case');
           }
-          if (elements && !c.labels.includes('e2e')) {
-            f.error(file, c.labelsLine, `test case "${c.name}" (${cap.name}) is under the scenario "${sc.name}", which covers the UI element${elements.length > 1 ? 's' : ''} ${elements.map((e) => `"${e}"`).join(', ')}; the \`e2e\` label is required`, `write "Labels: ${[...c.labels.filter((l) => l !== 'e2e'), 'e2e'].join(', ')}"`);
+          if (elements && !oneE2ePerUiScenario && !c.labels.includes('e2e')) {
+            f.error(file, c.labelsLine, `test case "${c.name}" (${cap.name}) is under the scenario "${sc.name}", which covers the ${elementList(elements)}; the \`e2e\` label is required`, `write "Labels: ${[...c.labels.filter((l) => l !== 'e2e'), 'e2e'].join(', ')}"`);
           }
         }
         if (stamped && c.labels && c.labels.includes('manual')) {
