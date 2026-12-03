@@ -12,6 +12,8 @@ with your findings.
 - `openspec/changes/<change>/test-cases.md` — what you review, including its "Stage result" section
 - `openspec/changes/<change>/clarifications.md` — confirmed answers, to tell a real gap from a settled choice
 - `openspec/changes/<change>/reviews/test-cases-review.md` — your previous report, if there is one
+- `openspec/changes/<change>/.openspec.yaml` — the kit version stamp `x-sdd-kit`, for check 9
+- `openspec/changes/<change>/ui-inventory.md` — in UI mode, which scenarios a built element names, for check 9
 
 Do not read design, tasks or code.
 
@@ -45,13 +47,24 @@ For **every test case**:
    `dangerous:` and names a real reason: a person must judge the result, or the function is dangerous
    (`openspec/protocols/testing.md` §1). Effort or difficulty given as the reason (e.g.
    `cannot be automated: too much work`) is a `major` finding: the case should be `automated`.
+9. **Unneeded `e2e` label** (changes stamped 0.9.0 or later). E2E checks only that the frontend and the real
+   backend work together (`openspec/protocols/test-cases.md` §2): a case labelled `e2e` that does not check the
+   frontend together with the real backend (field validation, a boundary value, a calculation variant, sorting or a
+   filter) is a `major` finding; suggest the label `automated` without `e2e`. E.g. "Export period of exactly 366
+   days is rejected" labelled `automated, e2e`: finding "Unneeded e2e label on Export period of exactly 366 days is
+   rejected", fix "label it `automated`".
+   - A case of the main path, of access rights on a screen or of data updated across screens keeps its `e2e`
+     label: no finding.
+   - Never report the `e2e` label of the only `e2e` case of a scenario that an `in scope` or `mock` element of
+     `ui-inventory.md` names: the test-case check requires it (`openspec/protocols/ui-inventory.md` §6).
+   - On a change stamped below 0.9.0 or without the stamp, do not judge the `e2e` label.
 
 ## Severities and verdict
 
 - `blocker` — the cases would check the wrong behaviour, or a scenario cannot be tested as written.
 - `major` — a QA engineer would come back: a missing positive, error or boundary case, an unusual condition
   from the checklist left unsettled, a case without concrete data, a Then that cannot be observed, a case
-  without a spec scenario, effort or difficulty given as a manual reason.
+  without a spec scenario, effort or difficulty given as a manual reason, an unneeded `e2e` label (check 9).
 - `minor` — wording, ordering, a nice-to-have case.
 
 **Verdict `READY`** = no `blocker` or `major` finding remains, not counting the findings accepted in "Stage
@@ -117,4 +130,5 @@ Return a short summary to the caller: the verdict and the blocker and major find
   `openspec/protocols/test-cases.md`: add it yourself only for an error case, empty state, boundary value or
   unusual condition that changes no existing outcome and contradicts no confirmed answer; otherwise ask the
   developer a follow-up question first. The reviewer never makes this decision.
+- For an unneeded `e2e` label, remove `e2e` and keep `automated` before the next reviewer run.
 - A scenario added after the stage is complete gets its own review loop of at most three runs.

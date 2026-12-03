@@ -12,6 +12,7 @@ description: The commands of daily work and the kit's tools.
 | `/sdd:clarify` | continue or add questions for the current stage |
 | `/openspec-apply-change` | implement with TDD, then the test review and the full suite |
 | `/openspec-archive-change <name>` | archive when everything is done |
+| `/sdd:e2e-prune [<archived-change>]` | prune the E2E tests of archived changes: keep the main path, delete what tests below the interface cover, after your consent |
 
 ## In a terminal
 
@@ -19,6 +20,7 @@ description: The commands of daily work and the kit's tools.
 |---|---|
 | `node openspec/tooling/bin/doctor.mjs` | is this machine and repository ready, and what to fix |
 | `node openspec/tooling/checks/check-traceability.mjs --change <name> --markers` | every planned scenario has a marked test |
+| `node openspec/tooling/bin/e2e-prune.mjs --pending` | the archived changes whose E2E tests are still to prune |
 | `node openspec/tooling/bin/review-input.mjs --change <name>` | scenarios, THEN clauses and marked tests: what the test reviewer reads |
 | `node openspec/tooling/bin/openspec.mjs update` | `openspec update` with the kit's workflow profile |
 

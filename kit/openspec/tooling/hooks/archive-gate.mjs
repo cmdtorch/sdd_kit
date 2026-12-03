@@ -32,7 +32,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runHook, hookRoot, block } from '../lib/hook-io.mjs';
-import { listChanges, changeSchema, isKitSchema, isClarifyFamily, hasTestCases, changeDir, readChangeFile, isStamped } from '../lib/project.mjs';
+import { listChanges, changeSchema, isKitSchema, isClarifyFamily, hasTestCases, changeDir, readChangeFile, isStamped, archiveTargets } from '../lib/project.mjs';
 import { isMain } from '../lib/report.mjs';
 import { checkAnswers } from '../checks/check-answers.mjs';
 import { checkSpecs } from '../checks/check-specs.mjs';
@@ -51,18 +51,6 @@ import { START_CHECK_FILE } from '../lib/start-check.mjs';
 import { collectMarkers, collectCaseRefs } from '../lib/markers.mjs';
 import { taskCounts, openTasks } from '../lib/markdown.mjs';
 import { testReviewProblems } from '../lib/reviews.mjs';
-
-const ARCHIVE = /(?:^|[\s;&|(])(?:npx\s+(?:--yes\s+|-y\s+)?(?:@fission-ai\/)?)?(?:openspec|\S*openspec\.mjs)\s+archive\b([^;&|\n]*)/g;
-
-/** Change names targeted by `openspec archive` calls in a shell command; [''] = archive without a name. */
-export function archiveTargets(command) {
-  const out = [];
-  for (const m of command.matchAll(ARCHIVE)) {
-    const names = m[1].trim().split(/\s+/).filter((t) => t && !t.startsWith('-') && !t.startsWith('<') && !t.startsWith('>'));
-    out.push(names[0] ? names[0].replace(/^['"]|['"]$/g, '') : '');
-  }
-  return out;
-}
 
 const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : '');
 

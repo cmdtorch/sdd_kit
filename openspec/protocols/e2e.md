@@ -82,6 +82,7 @@ Note: —
 | `## Accepted cases` | `- <capability-path> :: <case or scenario name> — <reason>` (§8) |
 | `## Screens` | UI mode only: one row per screenshot; `Result` is `no differences`, `differences` or `accepted` (reason required) (§9) |
 | `## No new run needed` | `- <state id> — <what changed>` (§10) |
+| `## Pruning` | archived changes only: `Status: done` or `postponed` and one entry per test (§13) |
 
 - Headings, line labels, modes and results stay exactly as shown and in English: the kit's checks read them.
   `—` or an empty value means none; sections that do not apply may be left out.
@@ -150,11 +151,30 @@ Note: —
 On a change stamped 0.5.0 or later the E2E tests are written by a `task-implementer` subagent
 (`openspec/protocols/subagents.md` §8).
 
-- **What gets a test.**
-  - Test-case schemas: every case labelled `e2e` (alone or with other labels) in `test-cases.md`.
-  - `clarify` and `lean`: mark the spec scenarios that go through the interface, list them under
-    `## Scenarios` with their exact capability path and name, and show the list to the developer before writing
-    the tests.
+- **What gets a test.** E2E checks what the tests below the interface cannot: that the frontend and the real
+  backend work together on the user's path.
+  - Test-case schemas: every case labelled `e2e` (alone or with other labels) in `test-cases.md`. On a change
+    stamped 0.9.0 or later the label is kept for the frontend with the real backend
+    (`openspec/protocols/test-cases.md` §2).
+  - `clarify` and `lean`: list the spec scenarios that get an E2E test under `## Scenarios` with their exact
+    capability path and name, and show the list to the developer before writing the tests.
+    - On a change stamped 0.9.0 or later, list a scenario only when it checks the frontend together with the real
+      backend:
+      - the main path of the feature ("Successful export": the paid sales of a month exported through the screen);
+      - access rights on a screen ("Storekeeper does not see the export button");
+      - data updated across screens ("Exported month is marked on the sales list").
+
+      Never list field validation, boundary values, calculation variants, sorting or filters ("Export period
+      longer than a year is rejected"): they are tested below the interface, in backend tests or frontend
+      integration tests.
+    - On a change stamped below 0.9.0 or without the stamp, list every scenario that goes through the interface,
+      also "Export period longer than a year is rejected" when it shows an error message on the export screen.
+- **One to three per capability** (changes stamped 0.9.0 or later). A capability usually needs one to three E2E
+  tests. When more than three scenarios of one capability are listed, show the developer that capability's list
+  with the reason each scenario needs E2E, before writing the tests, e.g.
+  `inventory/sale-export :: Exported month is marked on the sales list — the sales list reads the export status from the backend`.
+  With three or fewer, show the list without a reason per scenario. On the test-case schemas the same list is shown
+  at the end of the test-cases stage (`openspec/protocols/test-cases.md` §2).
 - **A test follows its case.** It performs the case's Given, When and Then steps with the case's data, and
   asserts every Then on what the user sees. A test without a case of its own is a helper.
 - **References** go on the lines directly above the `test(...)` call (only blank, comment and decorator lines
@@ -211,8 +231,9 @@ you make the full run afterwards (`openspec/protocols/subagents.md` §8).
   - keep its test in the project, marked as skipped (`test.skip(...)`), with the reason in a comment above it;
   - put it under "Not verified automatically" in `apply-report.md` (§12).
 
-  Every other case or listed scenario must pass. Never skip, delete or weaken a test that is not accepted
-  (`openspec/protocols/testing.md` §7).
+  Every other case or listed scenario must pass. Until the change is archived, never skip, delete or weaken a test
+  that is not accepted (`openspec/protocols/testing.md` §7). After the archive an E2E test is deleted only in the
+  pruning of its change, with the developer's consent (§13).
 
 ## 9. Visual check (UI mode)
 
@@ -243,13 +264,16 @@ screenshot with the built screen. Without screenshots there is no visual check.
 The stage completes by itself, without a confirmation, when the archive checks of `check-e2e` pass:
 
 - every `e2e` case (test-case schemas) or listed scenario (`clarify`, `lean`) has a test in the `Tests:` folder
-  that references it;
+  that references it (checked only before the archive: no check reports a test the pruning of an archived change
+  deleted, §13);
 - its latest recorded result is `passed`, or it is under `## Accepted cases`; every run used was made with
   `retries: 0`;
 - the result is still **valid**:
   - any change to a project file outside `openspec/` and outside the test folder (the application) makes every
     result invalid: run every test again;
-  - a change to a test's own file makes only that test's results invalid;
+  - a change to a test's own file makes only that test's results invalid; a file a test recorded by any change's
+    run lives or lived in is a test's own file, so the pruning of an archived change (§13) invalidates no result
+    of an open change that did not run its tests;
   - a change to a shared file of the test folder (a file no recorded test lives in, such as a helper) makes every
     result invalid;
 - in UI mode every screenshot has a `## Screens` row and none says `differences`.
@@ -290,3 +314,127 @@ At the end of the stage (or of the implementation, when E2E is skipped) update `
 
 A change without the kit version stamp (`x-sdd-kit` in `.openspec.yaml`) has no `apply-report.md`: list these
 cases for the developer as manual checks for QA, by capability and name, with the steps and the expected outcome.
+
+## 13. Pruning after the archive
+
+E2E tests stay in the project only for the main path. After a change is archived, its other E2E tests leave the
+project when tests below the interface cover them. This applies to every archived kit change whose `e2e.md` is not
+skipped, whatever its stamp. It needs no new E2E run and changes no archive check.
+
+**When.** Right after a successful `openspec archive`: the kit's hook `e2e-prune-reminder` names the archived
+change and the command. Later, for archived changes whose tests are still in the folder, with the command
+`/sdd:e2e-prune [<archived change>]` (§13.8).
+
+### 13.1 List the change's tests
+
+```
+node openspec/tooling/bin/e2e-prune.mjs --change archive/2026-11-20-sale-export
+```
+
+- The script lists the tests the change's runs recorded in `e2e-runs.json` (file and title) that still exist in
+  the `Tests:` folder, each with its kind (`test`, `snapshot step`, `accepted`), its `@case` / `@scenario`
+  references and their coverage below the interface. It changes no file.
+- A test no run of the change recorded (a sign-in test written outside the kit, a test of another change) is not
+  the change's test: never offer it.
+- Compare the list with the folder. A test of the change that is missing from the list (renamed since its run)
+  is named to the developer; do not guess.
+- When the script ends with an error (no archived change has that name, an open change, a change already pruned,
+  a change without E2E tests), tell the developer its message and change no file.
+
+### 13.2 Left for later and accepted cases
+
+- **Left for later.** A test whose file holds a test that references a case or scenario of an open change is in
+  neither group, and its file is not changed: the script lists it under "Left for later" with the open change.
+  Name it to the developer and record it as `later`. `/sdd:e2e-prune` offers it again once no open change holds a
+  test in its file.
+- **Accepted cases.** The skipped test of an accepted case (§8) is in neither group: neither deleted nor tagged.
+  Leave it as it is.
+
+### 13.3 Split into keep and delete
+
+- **keep**: the tests of the main path of each capability, usually one to three per capability.
+- **delete**: every other test. An access-rights or cross-screen test that is not the main path goes under delete
+  with its coverage, like any other test.
+- **Coverage.** For each test under delete, name the tests below the interface that cover the same case: the
+  script lists them (`covered by <file>:<line>`), or says "not covered". Only a test outside the `Tests:` folder
+  that carries the same `@case` or `@scenario` reference covers it: a backend test of the same behaviour without
+  the reference, or another E2E test with the reference, does not.
+- Snapshot steps of the visual check (§9) are always under delete, without a coverage entry and without a separate
+  consent: they are deleted together with the agreed tests.
+
+### 13.4 Show and ask
+
+Show the developer both groups, keep and delete, in one message before any file changes:
+
+```
+Pruning of archive/2026-11-20-sale-export (inventory/sale-export):
+Keep:
+- e2e/export.spec.ts :: exports the two paid sales of March 2026 — main path
+Delete:
+- e2e/export-errors.spec.ts :: rejects an empty month — covered by api/tests/export.test.ts:41
+- e2e/export-errors.spec.ts :: rejects a second export — not covered: delete it too? Say so by name
+- e2e/screens.spec.ts :: snapshot of the orders list — snapshot step
+Left for later:
+- e2e/export.spec.ts :: exports a refunded sale — open change add-refunds
+```
+
+- Delete nothing before the developer agrees to the list.
+- A "not covered" test is deleted only when the developer explicitly agrees to delete that test; record the
+  developer's words as its consent. When the developer agrees to the list and says nothing about a "not covered"
+  test, keep it.
+- When the developer declines or says "not now", change no test file, tag no test, and record `Status: postponed`
+  (§13.7).
+
+### 13.5 Delete
+
+When the developer agrees, delete the agreed tests and the snapshot steps:
+
+- Remove each test from its file. A file left with no test is removed.
+- Never copy a deleted test into the archived change or any other folder: git history keeps it.
+- Leave the archived `e2e-runs.json` unchanged: it stays the evidence of the stage.
+
+### 13.6 Tag the kept tests
+
+Every kept test gets the Playwright tag `@regression`, in its title or in its `tag` option; a test that already
+carries it is left as it is. A test the developer does not let go is kept and tagged too. Never change what a kept
+test checks or its `@case` / `@scenario` reference.
+
+```ts
+// @case inventory/sale-export :: Export of a month with two sales
+test('exports the two paid sales of March 2026', { tag: '@regression' }, async ({ page }) => { /* ... */ });
+```
+
+`npx playwright test --grep @regression` then runs the kept tests, apart from the tests of open changes.
+
+### 13.7 Record
+
+Write a `## Pruning` section at the end of the archived change's `e2e.md`
+(`openspec/changes/archive/<name>/e2e.md`):
+
+```markdown
+## Pruning
+Status: done
+- keep: e2e/export.spec.ts :: exports the two paid sales of March 2026
+- delete: e2e/export-errors.spec.ts :: rejects an empty month — covered by api/tests/export.test.ts:41
+- delete: e2e/export-errors.spec.ts :: rejects a second export — not covered — consent: delete it, QA checks it by hand
+- delete: e2e/screens.spec.ts :: snapshot of the orders list — snapshot step
+- later: e2e/export.spec.ts :: exports a refunded sale — open change add-refunds
+```
+
+- `Status:` is `done` or `postponed`. Entries are `keep`, `delete` or `later`, each `<file> :: <title>` as the
+  script prints it.
+- A `delete` entry ends with `covered by <file>:<line>[, …]`, `not covered — consent: <the developer's words>`, or
+  `snapshot step`.
+- A postponed pruning lists no entry, or the tests left for later.
+- The artifact feedback hook checks the section after every write; run the check yourself with
+  `node openspec/tooling/checks/check-e2e.mjs --change archive/<name>`. An archived `e2e.md` without the section
+  passes.
+- When a later `/sdd:e2e-prune` frees tests left for later, update their entries in the same section.
+
+### 13.8 The command `/sdd:e2e-prune`
+
+`/sdd:e2e-prune [<archived change>]` runs the same pruning on archived changes whose tests are still in the folder:
+
+- with a name, on that archived change only (`archive/<name>` or the bare `<name>` of the archive);
+- without a name, on every change `node openspec/tooling/bin/e2e-prune.mjs --pending` lists, one change at a time,
+  each with its own list and consent; when it lists none, say there is nothing to prune.

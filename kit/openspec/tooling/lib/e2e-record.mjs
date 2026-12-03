@@ -12,6 +12,11 @@
 //   ## Screens                              table | Screenshot | Result | Differences | Reason |
 //                                           Result: no differences | differences | accepted
 //   ## No new run needed                    `- <state id> — <what changed>` (state id from e2e-run.mjs --state)
+//   ## Pruning                              archived changes only (e2e.md §13): `Status: done | postponed`, then
+//                                           `- keep: <file> :: <title>`
+//                                           `- delete: <file> :: <title> — covered by <file>:<line>[, …]`
+//                                             | `… — not covered — consent: <the developer's words>` | `… — snapshot step`
+//                                           `- later: <file> :: <title> — open change <name>`
 // `—`, `–`, `-` or an empty value means none. Fenced code and HTML comments are ignored. The parser only
 // reads; check-e2e judges the values.
 import { toLines, fenceMask, stripComments, sectionRange, firstTable, fold } from './markdown.mjs';
@@ -24,6 +29,8 @@ export const SCREEN_RESULTS = ['no differences', 'differences', 'accepted'];
 export const ACCEPTED = 'accepted';
 export const DIFFERENCES = 'differences';
 export const START_KINDS = ['command', 'developer'];
+export const PRUNING_STATUSES = ['done', 'postponed'];
+export const PRUNING_KINDS = ['keep', 'delete', 'later'];
 
 const HEADER_LINE = /^\s*(Mode|Tests|Start|Note)\s*:\s*(.*)$/i;
 const LIST_ITEM = /^\s*[-*+]\s+(.*)$/;
@@ -31,6 +38,9 @@ const NONE_ITEM = /^\(?\s*none\s*\.?\s*\)?$/i;
 const REF = /^(\S+)\s*::\s*(.+)$/;
 const REASON_SEPARATOR = /^(.*?)\s*[—–]\s*(.*)$/;
 const NO_RUN_ITEM = /^`?([0-9a-f]{8,64})`?\s*[—–-]\s*(\S.*)$/i;
+const STATUS_LINE = /^\s*Status\s*:\s*(.*)$/i;
+const PRUNING_ENTRY = /^([A-Za-z][\w-]*)\s*:\s*(\S+)\s*::\s*(.+)$/;
+const PLACE = /^\S+:\d+$/;
 const SCREEN_COLUMNS = ['Screenshot', 'Result', 'Differences', 'Reason'];
 const SECTIONS = {
   scenarios: 'scenarios',
@@ -62,6 +72,10 @@ export function parseStart(raw) {
  *   accepted: [{capability, name, reason ('' when none), line}],
  *   screens: [{screenshot, result (lower-case, '' when none), resultRaw, differences, reason, line}],
  *   noNewRun: [{state (lower-case), what, line}],
+ *   pruning: null (no "## Pruning") | {line, status (lower-case, null when absent or none), statusRaw, statusLine,
+ *     entries: [{kind (lower-case), file, title, note ('' when none), ending: {type: 'covered'|'not covered'|
+ *       'snapshot step'|null, places: ['<file>:<line>'], consent ('' when none)}, raw, line}],
+ *     malformed: [{text, line}]},
  *   sections: {scenarios, accepted, screens, noNewRun: {line} | null},
  *   problems: [{line, message}]
  * }.
@@ -82,6 +96,7 @@ export function parseE2eRecord(content) {
     accepted: [],
     screens: [],
     noNewRun: [],
+    pruning: null,
     sections: { scenarios: null, accepted: null, screens: null, noNewRun: null },
     problems: [],
   };
@@ -148,7 +163,60 @@ export function parseE2eRecord(content) {
       }
     }
   }
+  readPruning(lines, fences, rec, problem);
   return rec;
+}
+
+/** Splits the text after a pruning entry's title into its ending (see the header comment). */
+export function pruningEnding(note) {
+  const ending = { type: null, places: [], consent: '' };
+  const text = note.trim();
+  const covered = text.match(/^covered\s+by\b\s*(.*)$/i);
+  if (covered) {
+    const places = covered[1].split(',').map((x) => unquote(x)).filter(Boolean);
+    if (places.length && places.every((x) => PLACE.test(x))) ending.places = places;
+    else return ending;
+    ending.type = 'covered';
+  } else if (/^not\s+covered\b/i.test(text)) {
+    ending.type = 'not covered';
+    const consent = text.match(/^not\s+covered\s*[—–-]\s*consent\s*:\s*(.*)$/i);
+    if (consent && !isNone(consent[1])) ending.consent = consent[1].trim();
+  } else if (/^snapshot\s+step\s*\.?$/i.test(text)) {
+    ending.type = 'snapshot step';
+  }
+  return ending;
+}
+
+function readPruning(lines, fences, rec, problem) {
+  const range = sectionRange(lines, (h) => h.level === 2 && fold(h.title) === 'pruning', fences);
+  if (!range) return;
+  const p = (rec.pruning = { line: range.heading.line + 1, status: null, statusRaw: null, statusLine: null, entries: [], malformed: [] });
+  for (let i = range.start; i < range.end; i++) {
+    const n = i + 1;
+    const status = lines[i].match(STATUS_LINE);
+    if (status) {
+      if (p.statusLine !== null) {
+        problem(n, 'the "Status:" line of "## Pruning" appears twice');
+        continue;
+      }
+      p.statusLine = n;
+      p.statusRaw = status[1].trim();
+      p.status = isNone(p.statusRaw) ? null : fold(p.statusRaw);
+      continue;
+    }
+    const item = lines[i].match(LIST_ITEM);
+    if (!item || NONE_ITEM.test(item[1].trim())) continue;
+    const text = item[1].trim();
+    const m = text.replace(/`/g, '').match(PRUNING_ENTRY);
+    if (!m) {
+      p.malformed.push({ text, line: n });
+      continue;
+    }
+    const split = m[3].match(/^(.*?)\s+[—–]\s+(.*)$/);
+    const title = (split ? split[1] : m[3]).trim();
+    const note = split ? split[2].trim() : '';
+    p.entries.push({ kind: m[1].toLowerCase(), file: m[2], title, note, ending: pruningEnding(note), raw: text, line: n });
+  }
 }
 
 function readScreens(lines, range, rec, problem) {

@@ -13,6 +13,8 @@
 //              on a stamped change also a warning for tasks that ask a human to check by hand;
 //              check-tasks (the repository of every task group of a meta-repository change)
 //   e2e.md → check-e2e, format mode (the E2E stage record; runs and coverage are judged at archive)
+//   archived e2e.md (openspec/changes/archive/<name>/e2e.md, its pruning record, openspec/protocols/e2e.md §13)
+//            → check-e2e, format mode, on archive/<name>; nothing else is done for an archived file
 //   apply-report.md → check-apply-report (the implementation report, openspec/protocols/apply.md)
 // check-ui finds nothing outside UI mode except format errors of sources/ui/.
 // When the last task in tasks.md is checked off it reminds Claude of the end-of-apply steps.
@@ -27,7 +29,7 @@
 // planning-continue can go on with its next artifact.
 import { basename } from 'node:path';
 import { runHook, hookRoot, touchedFiles, addContext } from '../lib/hook-io.mjs';
-import { locateInChange, changeSchema, isKitSchema, isClarifyFamily, readChangeFile, stampChange, isStamped, usesNewPlanning } from '../lib/project.mjs';
+import { locateInChange, locateInArchive, changeSchema, isKitSchema, isClarifyFamily, readChangeFile, stampChange, isStamped, usesNewPlanning } from '../lib/project.mjs';
 import { isMain } from '../lib/report.mjs';
 import { taskCounts, handTasks } from '../lib/markdown.mjs';
 import { checkAnswers } from '../checks/check-answers.mjs';
@@ -111,7 +113,23 @@ export function feedback(input) {
   const out = [];
   let checkErrors = false;
   let inventoryNote = false;
+  const report = (rel, change, r) => {
+    const errors = r.findings.filter((f) => f.level === 'error');
+    if (!errors.length) return false;
+    out.push(`sdd-kit ${r.check} found ${errors.length} problem(s) after writing ${rel} (change "${change}"):`);
+    for (const f of errors.slice(0, MAX_LISTED)) out.push(`  - ${f.file ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : ''}${f.message}${f.hint ? ` (${f.hint})` : ''}`);
+    if (errors.length > MAX_LISTED) out.push(`  - ... and ${errors.length - MAX_LISTED} more`);
+    return true;
+  };
   for (const path of touchedFiles(input)) {
+    const archived = locateInArchive(root, path);
+    if (archived) {
+      // the pruning record of an archived change: the format check only (design D4)
+      if (archived.rel === E2E_FILE && isKitSchema(changeSchema(root, archived.change))) {
+        if (report(archived.rel, archived.change, checkE2e({ root, change: archived.change, mode: 'format' }))) checkErrors = true;
+      }
+      continue;
+    }
     const loc = locateInChange(root, path);
     if (!loc) continue;
     const artifact = loc.artifact || { [INVENTORY_FILE]: 'ui-inventory', [E2E_FILE]: 'e2e', [APPLY_REPORT]: 'apply-report' }[loc.rel] || null;
@@ -127,14 +145,10 @@ export function feedback(input) {
       const note = tasksDoneNote(root, loc.change);
       if (note) out.push(note);
     }
-    for (const report of checksFor(artifact, schema, root, loc.change, loc.rel)) {
-      const errors = report.findings.filter((f) => f.level === 'error');
-      if (!errors.length) continue;
+    for (const r of checksFor(artifact, schema, root, loc.change, loc.rel)) {
+      if (!report(loc.rel, loc.change, r)) continue;
       checkErrors = true;
       if (artifact === 'ui-inventory' && isClarifyFamily(schema)) inventoryNote = true;
-      out.push(`sdd-kit ${report.check} found ${errors.length} problem(s) after writing ${loc.rel} (change "${loc.change}"):`);
-      for (const f of errors.slice(0, MAX_LISTED)) out.push(`  - ${f.file ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : ''}${f.message}${f.hint ? ` (${f.hint})` : ''}`);
-      if (errors.length > MAX_LISTED) out.push(`  - ... and ${errors.length - MAX_LISTED} more`);
     }
   }
   if (!out.length) return null;

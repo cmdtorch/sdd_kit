@@ -14,6 +14,7 @@ will meet.
 | boundary guard | before a shell command | **asks you** before commands that act outside the project: `sudo`, global installs, `kill`, stopping containers |
 | test-run guard | before a shell command | keeps a long full test suite in the background and out of implementation subagents |
 | archive gate | before the archive | **blocks** the archive until the change is complete |
+| pruning reminder | after a successful archive | tells the agent to prune the archived change's E2E tests; never blocks |
 
 ## What the archive gate needs
 

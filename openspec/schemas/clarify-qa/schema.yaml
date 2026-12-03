@@ -307,8 +307,11 @@ artifacts:
       2. Every case has a `Labels:` line with one or more of `automated`,
          `e2e`, `manual`, and the steps `**Given**`, `**When**` and `**Then**`
          with concrete data (amounts, dates, names, messages). Write the cases
-         in English. In UI mode every case under a scenario that an `in scope`
-         or `mock` element of `ui-inventory.md` names carries `e2e`.
+         in English. In UI mode, on a change stamped 0.9.0 or later at least
+         one case under a scenario that an `in scope` or `mock` element of
+         `ui-inventory.md` names carries `e2e` (its other cases follow the
+         `e2e` label rule of `openspec/protocols/test-cases.md` section 2);
+         on an earlier or unstamped change every such case carries `e2e`.
       3. Run the `test-cases-reviewer` subagent
          (`openspec/protocols/review-test-cases.md`) and fix its findings. The
          loop runs at most three times; after the third run show the remaining

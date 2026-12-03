@@ -117,6 +117,34 @@ export function locateInChange(root, absPath) {
   return { change, artifact, rel };
 }
 
+/**
+ * Which archived change a path belongs to: { change: 'archive/<name>', rel } or null when the path is not inside
+ * an archived change. Only artifact-feedback uses it, for the pruning record of an archived e2e.md.
+ */
+export function locateInArchive(root, absPath) {
+  const base = join(root, 'openspec', 'changes', 'archive') + '/';
+  const p = resolve(absPath);
+  if (!p.startsWith(base)) return null;
+  const [name, ...rest] = p.slice(base.length).split('/');
+  if (!name || !rest.length) return null;
+  return { change: `archive/${name}`, rel: rest.join('/') };
+}
+
+const ARCHIVE = /(?:^|[\s;&|(])(?:npx\s+(?:--yes\s+|-y\s+)?(?:@fission-ai\/)?)?(?:openspec|\S*openspec\.mjs)\s+archive\b([^;&|\n]*)/g;
+
+/**
+ * Change names targeted by `openspec archive` calls in a shell command; [''] = archive without a name.
+ * Shared by the hooks archive-gate (before the call) and e2e-prune-reminder (after it).
+ */
+export function archiveTargets(command) {
+  const out = [];
+  for (const m of command.matchAll(ARCHIVE)) {
+    const names = m[1].trim().split(/\s+/).filter((t) => t && !t.startsWith('-') && !t.startsWith('<') && !t.startsWith('>'));
+    out.push(names[0] ? names[0].replace(/^['"]|['"]$/g, '') : '');
+  }
+  return out;
+}
+
 /** Reads a file of the change, or null when it does not exist. */
 export function readChangeFile(root, name, file) {
   const p = join(changeDir(root, name), file);

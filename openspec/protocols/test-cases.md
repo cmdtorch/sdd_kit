@@ -83,6 +83,24 @@ Accepted findings:
   function keeps its `automated` cases and gets a `manual` case in addition.
   `automated, e2e` is common: the backend now, the path through the UI later. A case never names `unit` or
   `integration`; that choice belongs to the verification plan (`openspec/protocols/testing.md`).
+- **The `e2e` label.** E2E checks what the tests below the interface cannot: that the frontend and the real
+  backend work together (`openspec/protocols/e2e.md` §6).
+  - On a change stamped 0.9.0 or later a case carries `e2e` only when it checks the frontend together with the
+    real backend: the main path of the feature, access rights on a screen, or data updated across screens. "Export
+    of a month with two sales", exported through the screen with the downloaded file checked, is
+    `Labels: automated, e2e`.
+  - Field validation, boundary values, calculation variants, sorting and filters are labelled `automated` without
+    `e2e`: "Export period of exactly 366 days is rejected" is `Labels: automated`.
+  - In UI mode a scenario that a built element names needs at least one `e2e` case, its main path
+    (`openspec/protocols/ui-inventory.md` §6); its other cases follow this rule.
+  - On a change stamped below 0.9.0 or without the stamp, `e2e` marks every case whose path goes through the
+    interface, as before. The rule is protocol text: no check judges whether a case needs `e2e`; the AI QA
+    reviewer does, on changes stamped 0.9.0 or later (`openspec/protocols/review-test-cases.md`).
+- **One to three `e2e` cases per capability** (changes stamped 0.9.0 or later). When more than three cases of one
+  capability are labelled `e2e` after the AI review loop, show the developer that capability's `e2e` cases with the
+  reason each one needs E2E, before the stage is complete, e.g.
+  `Storekeeper does not see the export button — access rights on the orders screen`. With three or fewer there is
+  no such list.
 - **Unique, stable names.** A case name is unique within its capability (the same name in two capabilities
   is fine). Tests reference a case by its exact name (`@case <capability-path> :: <case name>`), so a
   renamed case counts as uncovered until its tests use the new name. Rename only when the meaning changes.
