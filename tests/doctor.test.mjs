@@ -4,13 +4,14 @@
 // HOME and XDG_CONFIG_HOME.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cliSkipReason } from './helpers/openspec.mjs';
-import { doctor } from '../kit/openspec/tooling/bin/doctor.mjs';
+import { doctor, formatDoctor } from '../kit/openspec/tooling/bin/doctor.mjs';
+import { startFakeHub, refusedUrl, runProcess } from './helpers/fake-hub.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALLER = join(REPO, 'installer', 'sdd-kit.mjs');
@@ -84,5 +85,75 @@ describe('leftover /opsx command files', { skip: cliSkipReason() }, () => {
   test('right after install the report names no file under .claude/commands/opsx/', () => {
     const root = sddKit(['install', '--yes']);
     assert.doesNotMatch(doctorText(root), /\.claude\/commands\/opsx\//);
+  });
+});
+
+describe('the Hub lines', () => {
+  const root = sddKit(['install', '--yes', '--skip-openspec']);
+  const item = (items, check) => items.find((i) => i.check === check);
+  const noHub = () => {
+    const env = isolatedEnv();
+    for (const k of ['SDD_HUB_URL', 'SDD_HUB_TOKEN', 'SDD_HUB_TIME_SCALE']) delete env[k];
+    return env;
+  };
+  /** doctor.mjs --json in the project, run asynchronously so an in-process fake Hub keeps answering. */
+  async function doctorJson(env) {
+    const r = await runProcess(process.execPath, [join(root, 'openspec/tooling/bin/doctor.mjs'), '--json'], { cwd: root, env });
+    return JSON.parse(r.stdout).items;
+  }
+
+  test('right after install .mcp.json registers sdd-hub, and the hub is off without the variables', async () => {
+    const items = await doctorJson(noHub());
+    assert.equal(item(items, '.mcp.json').level, 'ok', JSON.stringify(item(items, '.mcp.json')));
+    assert.equal(item(items, 'hub').level, 'ok');
+    assert.match(item(items, 'hub').message, /off/);
+  });
+
+  // @scenario hub/tools :: Doctor without the entry
+  test('without the sdd-hub entry doctor warns that the Hub MCP server is not registered and names the update', () => {
+    const other = sddKit(['install', '--yes', '--skip-openspec']);
+    const file = join(other, '.mcp.json');
+    const content = JSON.parse(readFileSync(file, 'utf8'));
+    delete content.mcpServers['sdd-hub'];
+    writeFileSync(file, JSON.stringify(content, null, 2) + '\n');
+    const entry = item(doctor(other), '.mcp.json');
+    assert.equal(entry.level, 'warning');
+    assert.match(entry.message, /Hub MCP server sdd-hub is not registered/);
+    assert.match(entry.fix, /update/);
+    rmSync(file);
+    const gone = item(doctor(other), '.mcp.json');
+    assert.equal(gone.level, 'warning');
+    assert.match(gone.message, /not registered/);
+    assert.match(gone.fix, /update/);
+    writeFileSync(file, '{ broken');
+    const broken = item(doctor(other), '.mcp.json');
+    assert.equal(broken.level, 'warning');
+    assert.match(broken.message, /not valid JSON/);
+    assert.match(formatDoctor(doctor(other)), /Ready\./, 'a warning does not stop the work');
+  });
+
+  test('with the variables doctor checks that the Hub answers, and warns when it does not, without the token', async () => {
+    const hub = await startFakeHub();
+    try {
+      hub.on('GET', '/api/v1/answers/pending', { json: { changes: [] } });
+      const token = 'tok-doctor-5ecret';
+      const ok = item(await doctorJson({ ...noHub(), SDD_HUB_URL: hub.url, SDD_HUB_TOKEN: token }), 'hub');
+      assert.equal(ok.level, 'ok', JSON.stringify(ok));
+      assert.match(ok.message, /reachable/);
+      assert.equal(hub.calls('GET', '/api/v1/answers/pending').length, 1);
+      assert.equal(hub.requests[0].headers.authorization, `Bearer ${token}`);
+
+      hub.on('GET', '/api/v1/answers/pending', { status: 401, json: { error: 'bad token' } });
+      const rejected = item(await doctorJson({ ...noHub(), SDD_HUB_URL: hub.url, SDD_HUB_TOKEN: token }), 'hub');
+      assert.equal(rejected.level, 'warning');
+      assert.match(rejected.message, /rejected the token/);
+      assert.ok(!JSON.stringify(rejected).includes(token));
+
+      const down = item(await doctorJson({ ...noHub(), SDD_HUB_URL: await refusedUrl(), SDD_HUB_TOKEN: token }), 'hub');
+      assert.equal(down.level, 'warning');
+      assert.match(down.message, /could not be reached/);
+    } finally {
+      await hub.close();
+    }
   });
 });

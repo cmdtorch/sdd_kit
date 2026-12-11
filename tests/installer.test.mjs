@@ -89,7 +89,7 @@ describe('install into a pilot-shaped project', () => {
     const snap = snapshot(root);
     const r = await install(opts(root));
     assert.ok(r.files.every((f) => f.op === 'unchanged'));
-    assert.deepEqual(r.actions.map((a) => a.op), ['unchanged', 'unchanged', 'unchanged']);
+    assert.deepEqual(r.actions.map((a) => a.op), ['unchanged', 'unchanged', 'unchanged', 'unchanged']);
     assert.equal(r.questionsLanguage, 'Russian', 'the language is kept without the flag');
     assert.deepEqual(snapshot(root), snap);
   });
@@ -550,5 +550,110 @@ describe('the project test-commands file and the kit', () => {
     const out = JSON.stringify(items) + formatDoctor(items);
     assert.doesNotMatch(out, /test-commands|nosuchtool-sdd/);
     assert.equal(read(root, 'openspec/test-commands.md'), CONTENT);
+  });
+});
+
+describe('the Hub MCP server in .mcp.json', () => {
+  const POSTGRES = { command: 'docker', args: ['run', '-i', '--rm', 'mcp/postgres', 'postgresql://localhost/app'] };
+  const SDD_HUB = {
+    command: 'node',
+    args: ['${CLAUDE_PROJECT_DIR:-.}/openspec/tooling/bin/hub-mcp.mjs'],
+    env: { SDD_HUB_URL: '${SDD_HUB_URL:-}', SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}' },
+  };
+  const servers = (root) => JSON.parse(read(root, '.mcp.json')).mcpServers;
+  const withPostgres = (root) => writeFileSync(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { postgres: POSTGRES } }, null, 2) + '\n');
+
+  // @scenario hub/tools :: Project with its own MCP servers
+  test('install keeps the project server postgres unchanged and adds sdd-hub, with the variables as references', async () => {
+    const root = pilot();
+    withPostgres(root);
+    const r = await install(opts(root));
+    assert.deepEqual(servers(root), { postgres: POSTGRES, 'sdd-hub': SDD_HUB });
+    assert.deepEqual(r.actions.find((a) => a.step === '.mcp.json'), { step: '.mcp.json', op: 'update' });
+    assert.ok(existsSync(join(root, 'openspec/tooling/bin/hub-mcp.mjs')), 'the server is installed');
+    assert.equal(ignored(root, '.mcp.json'), false, '.mcp.json is versioned');
+    const again = await install(opts(root));
+    assert.deepEqual(again.actions.find((a) => a.step === '.mcp.json'), { step: '.mcp.json', op: 'unchanged' });
+    assert.equal(status({ target: root }).mcp, true);
+  });
+
+  // @scenario hub/tools :: Uninstall
+  test('uninstall leaves only postgres in .mcp.json', async () => {
+    const root = pilot();
+    withPostgres(root);
+    await install(opts(root));
+    uninstall({ target: root });
+    assert.deepEqual(servers(root), { postgres: POSTGRES });
+  });
+
+  // @scenario hub/tools :: Update restores a removed entry
+  test('an update puts back the sdd-hub entry the developer deleted', async () => {
+    const root = pilot();
+    withPostgres(root);
+    await install(opts(root));
+    withPostgres(root);
+    assert.equal(status({ target: root }).mcp, false);
+    await install(opts(root, { command: 'update' }));
+    assert.deepEqual(servers(root), { postgres: POSTGRES, 'sdd-hub': SDD_HUB });
+  });
+
+  // @scenario hub/tools :: Invalid .mcp.json
+  test('an .mcp.json that is not valid JSON stops the install, names the file and changes nothing', async () => {
+    const root = pilot();
+    writeFileSync(join(root, '.mcp.json'), '{ "mcpServers": { broken');
+    const snap = snapshot(root);
+    await assert.rejects(install(opts(root)), /\.mcp\.json is not valid JSON/);
+    assert.deepEqual(snapshot(root), snap);
+    const r = spawnSync(process.execPath, [join(REPO, 'installer/sdd-kit.mjs'), 'install', '--yes', '--skip-openspec', '--target', root], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /\.mcp\.json is not valid JSON/);
+    assert.deepEqual(snapshot(root), snap);
+  });
+
+  test('an .mcp.json whose mcpServers is not an object stops the install', async () => {
+    const root = pilot();
+    writeFileSync(join(root, '.mcp.json'), '{ "mcpServers": [] }\n');
+    const snap = snapshot(root);
+    await assert.rejects(install(opts(root)), /\.mcp\.json/);
+    assert.deepEqual(snapshot(root), snap);
+  });
+
+  // @scenario hub/tools :: Project without .mcp.json
+  test('install creates .mcp.json with sdd-hub only, and uninstall removes the file', async () => {
+    const root = pilot();
+    assert.ok(!existsSync(join(root, '.mcp.json')));
+    const r = await install(opts(root));
+    assert.deepEqual(servers(root), { 'sdd-hub': SDD_HUB });
+    assert.deepEqual(r.actions.find((a) => a.step === '.mcp.json'), { step: '.mcp.json', op: 'create' });
+    await install(opts(root));
+    const u = uninstall({ target: root });
+    assert.ok(!existsSync(join(root, '.mcp.json')), 'the file the kit created is removed');
+    assert.deepEqual(u.actions.find((a) => a.step === '.mcp.json'), { step: '.mcp.json', op: 'remove' });
+  });
+
+  test('a file the kit created keeps the servers the team added later on uninstall', async () => {
+    const root = pilot();
+    await install(opts(root));
+    const file = JSON.parse(read(root, '.mcp.json'));
+    file.mcpServers.postgres = POSTGRES;
+    writeFileSync(join(root, '.mcp.json'), JSON.stringify(file, null, 2) + '\n');
+    uninstall({ target: root });
+    assert.deepEqual(servers(root), { postgres: POSTGRES });
+  });
+
+  test('a file the project had keeps an empty server list on uninstall', async () => {
+    const root = pilot();
+    writeFileSync(join(root, '.mcp.json'), '{ "mcpServers": {} }\n');
+    await install(opts(root));
+    uninstall({ target: root });
+    assert.deepEqual(servers(root), {});
+  });
+
+  test('a dry run reports the .mcp.json plan and writes nothing', async () => {
+    const root = pilot();
+    const snap = snapshot(root);
+    const r = await install(opts(root, { dryRun: true }));
+    assert.equal(r.plan.mcp, 'create');
+    assert.deepEqual(snapshot(root), snap);
   });
 });

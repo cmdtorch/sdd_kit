@@ -9,6 +9,15 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/hub-answers.mjs\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -93,6 +102,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/hub-upload.mjs\"",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -104,6 +123,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/hub-answers.mjs\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
@@ -113,6 +141,15 @@
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/planning-continue.mjs\"",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/hub-upload.mjs\"",
+            "timeout": 15
           }
         ]
       }
