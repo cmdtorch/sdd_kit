@@ -405,6 +405,28 @@ steps above; changes started before the list existed finish under the old rules.
   missing.
 - A clone's own `openspec/` is read only from the root; work on it from a session started in the clone.
 
+## Client answers through the Hub (optional)
+
+When `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set ([install](install.md#the-hub-optional)), the client can answer the
+questions of a change in the Hub, a website, instead of through you. The agent follows `openspec/protocols/hub.md`.
+
+- **Upload.** At the end of each agent turn, every active change with a `clarifications.md` whose files changed is
+  uploaded with all its files, `sources/` included. Ask the agent for "the Hub link of add-sales-export": it answers
+  with the change's developer page. There you choose which questions go to the client and create the link; the
+  agent never does.
+- **New answers.** At session start and before each of your messages the agent is told which changes have client
+  answers not pulled yet. It pulls them: each answer is written into its `[Answer]:` tag with ` (client)` after it,
+  for example `[Answer]: B (client)`. In a terminal: `node openspec/tooling/bin/hub.mjs pull --change <name>`.
+- **Conflicts.** An answer you changed since the question was sent (to something other than the client's
+  choice), a question you edited after the client answered, an invalid letter or a question no longer in the file is not written. The agent shows you both values
+  and waits; you say which one stays, and it settles the question. Neither the agent nor the hooks write a client
+  answer any other way.
+- **After the pull.** A client answer counts like yours: the agent analyses it, asks follow-ups in the same round,
+  and when the round is closed goes on with planning in the same turn. A pulled answer that changes one an artifact
+  was written from stops planning like any changed answer.
+- A Hub that is down or slow costs a few seconds and one line of notice; it never blocks the agent. Archiving a
+  change marks it archived in the Hub.
+
 ## What runs where
 
 | When | What |
@@ -422,3 +444,5 @@ steps above; changes started before the list existed finish under the old rules.
 | E2E stage | `e2e-run.mjs` runs Playwright and records the run in `e2e-runs.json` |
 | last task checked | a reminder of the end-of-apply steps |
 | `openspec archive` | archive gate |
+| end of each turn, with the Hub on | `hub-upload` uploads the changes whose files changed, and resends archive marks |
+| session start and your next message, with the Hub on | `hub-answers` tells the agent which changes have unpulled client answers |

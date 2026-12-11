@@ -16,7 +16,9 @@
 //      `skillsScope: project` (so `openspec update` never asks where to keep the skills)
 //   4. merges the kit hooks into .claude/settings.json (project hooks are kept) and copies the thin
 //      agents and commands into .claude/
-//   5. patches .gitignore (openspec/ and the shared parts of .claude/ are versioned)
+//   5. patches .gitignore (openspec/ and the shared parts of .claude/ are versioned) and merges the Hub MCP server
+//      `sdd-hub` into .mcp.json (lib/mcp-config.mjs; the project's servers are kept, an invalid file stops the
+//      install before any write; uninstall removes only the entry, and the file when the kit created it)
 //   6. runs `openspec update` through the kit wrapper, then lint-kit as a self-check
 //   7. on an update from a kit pinned to OpenSpec 1.x (the project's old kit.json, read before files are written),
 //      lists the active changes and names the skills that continue them (/openspec-continue-change,
@@ -31,6 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { listFiles, readManifest, planFiles, nextManifest, sha256, MANIFEST } from './lib/manifest.mjs';
 import { patchGitignore, unpatchGitignore } from './lib/gitignore.mjs';
+import { MCP_FILE, McpConfigError, parseMcp, mergeMcp, removeMcpEntry, hasMcpEntry, formatMcp } from './lib/mcp-config.mjs';
 import { kitBlock, upsertKitBlock, removeKitBlock, currentQuestionsLanguage, currentSchema, setSchema, currentSkillsScope, setSkillsScope, removeSkillsScope, ConfigEditError } from './lib/config-edit.mjs';
 import { mergeSettings, removeKitHooks, formatSettings } from '../kit/openspec/tooling/lib/settings-merge.mjs';
 import { parseArgs } from '../kit/openspec/tooling/lib/report.mjs';
@@ -166,6 +169,22 @@ export function planInstall(opts) {
   delete kitFiles[MANIFEST];
   plan.files = planFiles(root, kitFiles, manifest, { force });
   plan.manifest = nextManifest(kit.kitVersion, plan.files);
+
+  // .mcp.json: the Hub MCP server sdd-hub, merged with the project's servers
+  const mcpPath = join(root, MCP_FILE);
+  const mcpOld = readText(mcpPath);
+  let mcpObj;
+  try {
+    mcpObj = parseMcp(mcpOld);
+  } catch (e) {
+    if (e instanceof McpConfigError) throw new InstallError(e.message);
+    throw e;
+  }
+  const mcpMerged = mergeMcp(mcpObj);
+  const mcpSame = mcpOld !== null && JSON.stringify(mcpMerged) === JSON.stringify(mcpObj);
+  plan.mcp = { path: mcpPath, old: mcpOld, new: mcpSame ? mcpOld : formatMcp(mcpMerged) };
+  // uninstall removes the file only when the kit created it
+  if (manifest?.mcpCreated === true || mcpOld === null) plan.manifest.mcpCreated = true;
 
   // config.yaml
   const cfgPath = join(root, 'openspec', 'config.yaml');
@@ -325,7 +344,7 @@ export async function install(opts) {
   }
   result.files = applyFiles(root, plan.files).map(({ rel, op }) => ({ rel, op }));
   writeFileEnsured(join(root, MANIFEST), JSON.stringify(plan.manifest, null, 2) + '\n');
-  for (const [name, s] of [['openspec/config.yaml', plan.config], ['.claude/settings.json', plan.settings], ['.gitignore', plan.gitignore]]) {
+  for (const [name, s] of [['openspec/config.yaml', plan.config], ['.claude/settings.json', plan.settings], ['.gitignore', plan.gitignore], [MCP_FILE, plan.mcp]]) {
     if (changed(s)) writeFileEnsured(s.path, s.new);
     result.actions.push({ step: name, op: s.old === null ? 'create' : changed(s) ? 'update' : 'unchanged' });
   }
@@ -351,7 +370,7 @@ export async function install(opts) {
 }
 
 function summarise(plan, willInit, runOpenspec) {
-  const s = { files: plan.files.map(({ rel, op }) => ({ rel, op })), config: changed(plan.config) ? 'update' : 'unchanged', settings: changed(plan.settings) ? 'update' : 'unchanged', gitignore: changed(plan.gitignore) ? 'update' : 'unchanged', warnings: plan.warnings };
+  const s = { files: plan.files.map(({ rel, op }) => ({ rel, op })), config: changed(plan.config) ? 'update' : 'unchanged', settings: changed(plan.settings) ? 'update' : 'unchanged', gitignore: changed(plan.gitignore) ? 'update' : 'unchanged', mcp: plan.mcp.old === null ? 'create' : changed(plan.mcp) ? 'update' : 'unchanged', warnings: plan.warnings };
   if (willInit) s.openspec = 'init --scope project --tools claude, then update (kit profile)';
   else if (runOpenspec) s.openspec = 'update (kit profile)';
   return s;
@@ -367,6 +386,12 @@ export function status(opts) {
   });
   const settings = readText(join(root, '.claude', 'settings.json')) || '';
   const config = readText(join(root, 'openspec', 'config.yaml')) || '';
+  let mcp = false;
+  try {
+    mcp = hasMcpEntry(parseMcp(readText(join(root, MCP_FILE))));
+  } catch {
+    mcp = false; // not valid JSON: the server is not registered
+  }
   return {
     command: 'status',
     root,
@@ -375,6 +400,7 @@ export function status(opts) {
     files: files.filter((f) => f.state !== 'ok'),
     fileCount: files.length,
     hooks: settings.includes('openspec/tooling/hooks/'),
+    mcp,
     configBlock: config.includes('# >>> sdd-kit >>>'),
     questionsLanguage: currentQuestionsLanguage(config),
     defaultSchema: currentSchema(config),
@@ -413,7 +439,27 @@ export function uninstall(opts) {
   const giPath = join(root, '.gitignore');
   const gi = readText(giPath);
   if (gi !== null) edits.push(['.gitignore', giPath, gi, unpatchGitignore(gi)]);
+  // .mcp.json: only the sdd-hub entry goes; the file goes too when the kit created it and nothing else is left.
+  // A file that is no longer valid JSON is left as it is.
+  const mcpPath = join(root, MCP_FILE);
+  const mcpText = readText(mcpPath);
+  let mcpRemove = false;
+  if (mcpText !== null) {
+    let parsed = null;
+    try {
+      parsed = parseMcp(mcpText);
+    } catch {
+      result.actions.push({ step: MCP_FILE, op: 'unchanged (not valid JSON)' });
+    }
+    if (parsed) {
+      const { config: rest, empty } = removeMcpEntry(parsed);
+      if (empty && manifest.mcpCreated === true) mcpRemove = true;
+      else if (hasMcpEntry(parsed)) edits.push([MCP_FILE, mcpPath, mcpText, formatMcp(rest)]);
+      else edits.push([MCP_FILE, mcpPath, mcpText, mcpText]);
+    }
+  }
   for (const [name, , oldT, newT] of edits) result.actions.push({ step: name, op: oldT === newT ? 'unchanged' : 'update' });
+  if (mcpRemove) result.actions.push({ step: MCP_FILE, op: 'remove' });
   if (opts.dryRun) return result;
   for (const rel of result.removed) {
     rmSync(join(root, rel));
@@ -422,6 +468,7 @@ export function uninstall(opts) {
   rmSync(join(root, MANIFEST));
   pruneEmptyDirs(dirname(join(root, MANIFEST)), join(root, 'openspec'));
   for (const [, p, oldT, newT] of edits) if (oldT !== newT) writeFileSync(p, newT);
+  if (mcpRemove) rmSync(mcpPath);
   result.note = 'OpenSpec skills in .claude/ were left as they are; run a plain "openspec update" to switch them back to your personal profile.';
   return result;
 }
@@ -434,6 +481,7 @@ function printHuman(r) {
     out.push(`  files: ${r.fileCount} managed, ${r.files.length} edited or missing`);
     for (const f of r.files) out.push(`    ${f.state}: ${f.rel}`);
     out.push(`  hooks in .claude/settings.json: ${r.hooks ? 'yes' : 'NO'}`);
+    out.push(`  Hub MCP server sdd-hub in .mcp.json: ${r.mcp ? 'yes' : 'NO'}`);
     out.push(`  kit block in openspec/config.yaml: ${r.configBlock ? 'yes' : 'NO'}; questions language: ${r.questionsLanguage ?? '—'}; default schema: ${r.defaultSchema ?? '—'}`);
     return console.log(out.join('\n'));
   }
@@ -451,7 +499,7 @@ function printHuman(r) {
     for (const f of r.plan.files) counts[f.op] = (counts[f.op] || 0) + 1;
     out.push(`  kit files: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')}`);
     for (const f of r.plan.files.filter((x) => !['unchanged', 'create', 'update'].includes(x.op))) out.push(`    ${f.op}: ${f.rel}`);
-    out.push(`  openspec/config.yaml: ${r.plan.config}; .claude/settings.json: ${r.plan.settings}; .gitignore: ${r.plan.gitignore}`);
+    out.push(`  openspec/config.yaml: ${r.plan.config}; .claude/settings.json: ${r.plan.settings}; .gitignore: ${r.plan.gitignore}; .mcp.json: ${r.plan.mcp}`);
     if (r.plan.openspec) out.push(`  openspec CLI: ${r.plan.openspec}`);
     for (const w of r.plan.warnings) out.push(`  warning: ${w}`);
     if (r.activeChanges) out.push(`  note: ${r.activeChanges.message}`);
@@ -478,7 +526,7 @@ function printHuman(r) {
     '\nNext steps:',
     '  1. make sure CLAUDE.md or the README says how to run the tests and quality checks (the kit uses the project\'s own commands)',
     '  2. fix what the health check below reports; run it again with: node openspec/tooling/bin/doctor.mjs',
-    '  3. commit openspec/, .claude/settings.json, .claude/agents/, .claude/commands/, the skill links .claude/skills/openspec*, the skills in .agents/skills/ and .gitignore',
+    '  3. commit openspec/, .claude/settings.json, .claude/agents/, .claude/commands/, the skill links .claude/skills/openspec*, the skills in .agents/skills/, .mcp.json and .gitignore',
     '\nHealth check (node openspec/tooling/bin/doctor.mjs):',
     r.doctorText,
   );

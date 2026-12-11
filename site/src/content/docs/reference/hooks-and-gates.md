@@ -15,6 +15,11 @@ will meet.
 | test-run guard | before a shell command | keeps a long full test suite in the background and out of implementation subagents |
 | archive gate | before the archive | **blocks** the archive until the change is complete |
 | pruning reminder | after a successful archive | tells the agent to prune the archived change's E2E tests; never blocks |
+| Hub upload | the agent ends its turn, with the Hub on | uploads the changes whose files changed to the Hub, and marks archived changes there; never blocks and never writes a file |
+| Hub answers | session start and each message, with the Hub on | tells the agent which changes have client answers not pulled yet; never blocks and never writes a file |
+
+The two Hub hooks do nothing unless `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set. A Hub that is down or slow costs
+a few seconds and one line of notice per session.
 
 ## What the archive gate needs
 

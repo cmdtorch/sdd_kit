@@ -14,6 +14,11 @@
 // nothing is said about clones. Nothing is ever written inside a clone.
 // Subagent model (`x-sdd-kit-subagent-model` in openspec/config.yaml): an unknown value is a warning; without the
 // key nothing is said.
+// Hub (openspec/changes/hub-client-answers): the `hub` line is `off` unless SDD_HUB_URL and SDD_HUB_TOKEN are set;
+// with them one `GET /api/v1/answers/pending` (at most 5 s, in a child process so the check stays synchronous) tells
+// whether the Hub answers and takes the token; a failure is a warning, never with the token. The `.mcp.json` line
+// warns when the project's `.mcp.json` is missing, not valid JSON or lacks the Hub MCP server `sdd-hub`; the fix is
+// the kit update, which registers it.
 // Node: 22.12.0 or newer (the minimum of the OpenSpec 2 npm package), compared by the full version.
 // Skills: the drift check of lib/skills.mjs (OpenSpec's `update --dry-run` with the pinned CLI, the file check
 // otherwise); drift and a check that could not run are warnings. Every file left in `.claude/commands/opsx/` (OpenSpec
@@ -22,11 +27,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findRoot, subagentModel, subagentModelWarning, versionAtLeast } from '../lib/project.mjs';
 import { skillDrift, openspecBin, SKILLS_FIX, SKILLS_CHECK_COMMAND } from '../lib/skills.mjs';
 import { parseArgs, isMain } from '../lib/report.mjs';
 import { CLONES_FILE, readClones, mergeEntries, cloneLine } from '../lib/clones.mjs';
+import { hubConfig } from '../lib/hub-client.mjs';
 
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 15000, ...opts, env: { ...process.env, OPENSPEC_TELEMETRY: '0', ...(opts.env || {}) } });
 const has = (cmd) => run('sh', ['-c', `command -v '${cmd.replace(/'/g, '')}'`]).status === 0;
@@ -113,6 +120,62 @@ function clones(root, add) {
   }
 }
 
+const HUB_CLIENT = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'hub-client.mjs')).href;
+/** Waits this long for the Hub in the reachability check. */
+export const HUB_CHECK_MS = 5000;
+
+/** Doctor item about the Hub: off without the variables, else whether `GET /api/v1/answers/pending` answers. */
+function hub(add, update) {
+  const cfg = hubConfig(process.env);
+  if (!cfg) {
+    add('ok', 'hub', 'off (SDD_HUB_URL and SDD_HUB_TOKEN are not both set)');
+    return;
+  }
+  const script = `import { pendingAnswers } from ${JSON.stringify(HUB_CLIENT)};
+const cfg = JSON.parse(process.env.SDD_DOCTOR_HUB);
+try { await pendingAnswers(cfg, { timeoutMs: ${HUB_CHECK_MS} }); console.log(JSON.stringify({ ok: true })); }
+catch (e) { console.log(JSON.stringify({ ok: false, kind: e.kind ?? 'other', message: String(e.message) })); }`;
+  const r = run(process.execPath, ['--input-type=module', '-e', script], { timeout: HUB_CHECK_MS * cfg.timeScale + 10000, env: { SDD_DOCTOR_HUB: JSON.stringify(cfg) } });
+  let out = null;
+  try {
+    out = JSON.parse(String(r.stdout).trim().split('\n').pop());
+  } catch {
+    out = null;
+  }
+  const scrub = (text) => String(text).split(cfg.token).join('***');
+  if (out?.ok) {
+    add('ok', 'hub', `the Hub at ${scrub(cfg.url)} is reachable and takes the token`);
+    return;
+  }
+  const message = out ? scrub(out.message) : 'the Hub check could not run';
+  const fix = {
+    unreachable: 'check SDD_HUB_URL and the network; until the Hub answers, the hooks skip it and the Hub tools answer with an error',
+    token: 'set SDD_HUB_TOKEN to a token of this project from the Hub',
+    'too-old': update,
+  }[out?.kind] ?? 'check SDD_HUB_URL and SDD_HUB_TOKEN';
+  add('warning', 'hub', message, fix);
+}
+
+/** Doctor item about `.mcp.json`: the Hub MCP server `sdd-hub` registered or not. */
+function mcpConfig(root, add, update) {
+  const file = join(root, '.mcp.json');
+  const notRegistered = 'the Hub MCP server sdd-hub is not registered';
+  if (!existsSync(file)) {
+    add('warning', '.mcp.json', `.mcp.json is missing: ${notRegistered}`, update);
+    return;
+  }
+  let config;
+  try {
+    config = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    add('warning', '.mcp.json', `.mcp.json is not valid JSON: ${notRegistered}`, `fix the JSON of .mcp.json, then ${update}`);
+    return;
+  }
+  const servers = config && typeof config === 'object' ? config.mcpServers : null;
+  if (servers && typeof servers === 'object' && !Array.isArray(servers) && Object.hasOwn(servers, 'sdd-hub')) add('ok', '.mcp.json', 'the Hub MCP server sdd-hub is registered');
+  else add('warning', '.mcp.json', `${notRegistered} in .mcp.json`, update);
+}
+
 /** Human-readable doctor result: one line per item, the fixes, and "Ready." or the problem count. */
 export function formatDoctor(items) {
   const mark = { ok: '✓', warning: '!', error: '✗' };
@@ -197,7 +260,7 @@ export function doctor(root, { nodeVersion = process.versions.node } = {}) {
 
   const settings = join(root, '.claude', 'settings.json');
   const st = existsSync(settings) ? readFileSync(settings, 'utf8') : '';
-  const hooks = ['session-start', 'answers-gate', 'archive-gate', 'boundary-guard', 'artifact-feedback', 'e2e-prune-reminder', 'schema-starter', 'test-cases-run-limit', 'planning-continue', 'planning-prompt'].filter((h) => !st.includes(`openspec/tooling/hooks/${h}.mjs`));
+  const hooks = ['session-start', 'answers-gate', 'archive-gate', 'boundary-guard', 'artifact-feedback', 'e2e-prune-reminder', 'schema-starter', 'test-cases-run-limit', 'planning-continue', 'planning-prompt', 'hub-upload', 'hub-answers'].filter((h) => !st.includes(`openspec/tooling/hooks/${h}.mjs`));
   if (hooks.length) add('error', 'hooks', `kit hooks missing in .claude/settings.json: ${hooks.join(', ')}`, `npx github:cmdtorch/sdd_kit#v${kit.kitVersion} update`);
   else add('ok', 'hooks', 'kit hooks registered in .claude/settings.json');
 
@@ -207,6 +270,10 @@ export function doctor(root, { nodeVersion = process.versions.node } = {}) {
   const model = subagentModel(root);
   if (!model.known) add('warning', 'subagent model', subagentModelWarning(model.value), 'fix the value in openspec/config.yaml; until then implementation subagents run on the main chat\'s model');
   else if (model.value) add('ok', 'subagent model', `${model.value} (x-sdd-kit-subagent-model)`);
+
+  const update = `npx github:cmdtorch/sdd_kit#v${kit.kitVersion} update`;
+  mcpConfig(root, add, update);
+  hub(add, update);
 
   projectTools(root, add);
   clones(root, add);

@@ -5,6 +5,47 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## 0.10.0 — 2026-12-11
+
+The Hub: clients answer clarifying questions on a website by one link, and the answers come back into
+`clarifications.md`. This release holds the kit side and the written contract the Hub website will implement.
+The module is off unless both `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set; without them nothing changes.
+
+- **The kit-Hub API contract** in `docs/hub-api.md`: every endpoint the kit calls (upload a change and its files,
+  the state of a change, unpulled answers, the answers of a change, mark answers pulled, mark a change archived),
+  their bodies, the `synced` value per question, the rule that a question is on at most one open link, the errors
+  and the API version header `X-SDD-Hub-API: 1`.
+- **The Hub client** `openspec/tooling/lib/hub-client.mjs`: the switch by the two environment variables, every
+  request with the bearer token and the API version, a timeout per request and no retry, and one error per kind
+  (Hub unreachable, token rejected, kit too old, file too large, not found, other); the token never appears in a
+  message.
+- **Upload of changes** `openspec/tooling/lib/hub-sync.mjs`: the active changes of the clarify family with
+  `clarifications.md` are uploaded with a manifest (every file with its SHA-256 and size), the parsed questions and
+  the git branch, then only the files the Hub lacks; a change is sent again only when its files differ from its
+  last upload from this working copy. The local upload record lives in the system temporary folder, never in the
+  change.
+- **Pull and settle** `openspec/tooling/lib/hub-pull.mjs`: unpulled client answers are written into
+  `clarifications.md` marked ` (client)`, with three-way conflict detection against the Hub's last synced value; a
+  changed question text, several answers, an invalid letter or a question missing from the file is not written and
+  is shown with both values. `settle` decides such a question on the developer's choice (keep the repository answer
+  or take the client's).
+- **The command `openspec/tooling/bin/hub.mjs`**: `upload`, `url`, `status`, `pull`, `settle` and `pending`, each
+  with `--json`; an error goes to stderr with exit code 1, never with the token.
+- **The hooks** `hub-upload.mjs` (at the end of each turn it uploads the changed changes and resends queued
+  archive marks; after a successful `openspec archive` it tells the Hub the change is archived) and
+  `hub-answers.mjs` (at session start and with each developer message it names the changes active here with
+  unpulled client answers and tells the agent to pull them). Both are off without the two variables, never block
+  and write no file of a change.
+- **The local MCP server** `openspec/tooling/bin/hub-mcp.mjs` (`sdd-hub`) with the tools `hub_upload`, `hub_url`,
+  `hub_status`, `hub_pull` and `hub_settle`, which run the `hub.mjs` commands of the same name. Install and update
+  add or replace the `sdd-hub` entry of the project's `.mcp.json` (the token stays in the environment), uninstall
+  removes only that entry, and `status` reports it.
+- **Doctor**: a `.mcp.json` line (missing file, invalid JSON or no `sdd-hub` entry) and a `hub` line (`off`, or one
+  request reporting the Hub reachable or the reason it is not).
+- **The protocol** `openspec/protocols/hub.md`, read only while the module is on: the agent answers a request for
+  the link with the address `hub_url` returns, pulls the changes a notice names, shows every question a pull did
+  not write and settles it only on the developer's decision, and never writes a client answer by hand.
+
 ## 0.9.0 — 2026-12-02
 
 Fewer E2E tests: E2E checks only what the tests below the interface cannot, that the frontend and the real backend

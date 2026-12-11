@@ -23,6 +23,9 @@ description: The commands of daily work and the kit's tools.
 | `node openspec/tooling/bin/e2e-prune.mjs --pending` | the archived changes whose E2E tests are still to prune |
 | `node openspec/tooling/bin/review-input.mjs --change <name>` | scenarios, THEN clauses and marked tests: what the test reviewer reads |
 | `node openspec/tooling/bin/openspec.mjs update` | `openspec update` with the kit's workflow profile |
+| `node openspec/tooling/bin/hub.mjs url --change <name>` | the change's page in the Hub (uploads it first when the Hub does not know it) |
+| `node openspec/tooling/bin/hub.mjs pull --change <name>` | writes the client's answers from the Hub into `clarifications.md`, marked ` (client)`; lists the conflicts |
+| `node openspec/tooling/bin/hub.mjs pending` | the changes with client answers not pulled yet |
 
 :::caution
 Never run a plain `openspec update`. Use the kit's wrapper above.

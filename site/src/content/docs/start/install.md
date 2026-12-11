@@ -19,8 +19,8 @@ The team lead installs the kit and commits it:
 
 ```bash
 npm i -g @fission-ai/openspec@2.2.0
-npx github:cmdtorch/sdd_kit#v0.9.0 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.9.0 install             # asks for the questions language
+npx github:cmdtorch/sdd_kit#v0.10.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.10.0 install             # asks for the questions language
 git add -A && git commit -m "chore: install sdd-kit"
 ```
 

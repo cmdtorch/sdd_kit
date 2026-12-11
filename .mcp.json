@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "sdd-hub": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PROJECT_DIR:-.}/openspec/tooling/bin/hub-mcp.mjs"
+      ],
+      "env": {
+        "SDD_HUB_URL": "${SDD_HUB_URL:-}",
+        "SDD_HUB_TOKEN": "${SDD_HUB_TOKEN:-}"
+      }
+    }
+  }
+}

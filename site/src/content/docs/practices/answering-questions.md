@@ -11,6 +11,14 @@ Every question makes sense on its own and says why it is asked. When you do not 
 question as it is to the person who does, and bring the reply back. A guessed answer looks the same as a real
 one in every later artifact.
 
+## Let the client answer in the Hub
+
+When your project uses the Hub, you do not need to forward questions by hand. Ask the agent for the change's Hub
+link, pick the questions on the change's page and send the client a link. Their answers come back into
+`clarifications.md` marked ` (client)`, and the agent treats them as yours: it analyses them, asks follow-ups and
+goes on. When you changed an answer after sending the question, the agent shows you both values and you decide which
+one stays.
+
 ## Treat a recommendation as a suggestion
 
 A question may carry `Recommended: B` with a reason, when a source, a spec or the code supports an option. It is

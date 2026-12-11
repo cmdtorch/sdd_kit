@@ -1,6 +1,6 @@
 {
   "kit": "sdd-kit",
-  "kitVersion": "0.9.0",
+  "kitVersion": "0.10.0",
   "files": {
     ".claude/agents/change-verifier.md": "78c29d55f3d21fd090ba91e0ca56e3deab6d274e39b9bdc5f52b49be5c24f325",
     ".claude/agents/spec-reviewer.md": "65d197257f15cdc1ef7d02b9f44b93185394844a0de7bc1dfaf466335053d77a",
@@ -12,6 +12,7 @@
     "openspec/protocols/apply.md": "e2b9d3097c7ce96e5399c75d9c3723a9ffb8f3f91db93d27591c0cbdea92f4f8",
     "openspec/protocols/e2e.md": "ee91cd61facceb11605656fe51126dcf15551d044ba3d0ebf50973104016a9ec",
     "openspec/protocols/grounding.md": "c5c8e37eb2b73af7c5cc469a11f6b040b398980c474fbc664931e148e861af02",
+    "openspec/protocols/hub.md": "5572bb5a32ce4b66e1b57c9ff5b75eae652ac4f9b604e68335a6854bca1e4e9c",
     "openspec/protocols/metarepo.md": "43f0806dd16b034fcc67bd99be50dde5564f8806bafe1200097bc4bcf92a375b",
     "openspec/protocols/planning.md": "33f2208cb85ad8d105b7a0a82b5095cf2ddd35ae71f9488ccb52f0805b7b5d9e",
     "openspec/protocols/questions.md": "d551578c83dfd558122269422162e471243af17595f971d50223747687e77ca2",
@@ -50,9 +51,11 @@
     "openspec/schemas/lean/templates/spec.md": "1cccfb573f031c6352bed2a879b7035ff710bc909112fc23d10bdcfcdd8d4318",
     "openspec/schemas/lean/templates/tasks.md": "fa67d99fb4a93b12d702f89ea83e1838219d1cad1c90a4192c402278001cd30e",
     "openspec/schemas/lean/templates/verification-plan.md": "b820995c4bc340f7f9f2ee9d291d55c2996f13ba6e80f52b765166b2b8246626",
-    "openspec/tooling/bin/doctor.mjs": "97b2dd2cf251435c6272e8e907053a662dce6f4a6c3e51a86e0c34dcbcedacb9",
+    "openspec/tooling/bin/doctor.mjs": "8043f04723e629500643c106c4143e4a81790765a1e00579da8bead75c41b24a",
     "openspec/tooling/bin/e2e-prune.mjs": "1ef58b310fad9533547a130011e574d49c5cb82279a04eb1c8492fb6cdaa56fb",
     "openspec/tooling/bin/e2e-run.mjs": "a2d55d3846025a5a3696a6efa6827a43f1242497a4ecfb6f892f90fde98209ff",
+    "openspec/tooling/bin/hub-mcp.mjs": "2b4027f2d977cac10f2c669bb5ee000d719304ce6a8db9b5446f818b98492bbe",
+    "openspec/tooling/bin/hub.mjs": "91f36fbc4e87413ab897f328657e2bcf3d697391befdf11e4e3cbf2eed8bb3f3",
     "openspec/tooling/bin/openspec.mjs": "f5ea205d06747e1bc4a4c00f625af773f339256efbb4dd4eda3a317a75e1947e",
     "openspec/tooling/bin/planning.mjs": "a716c311500942955d006095e53cc4d4f190157298fd8f8d07e80a54681c2cc8",
     "openspec/tooling/bin/review-input.mjs": "5305975e28d1c4a7001f3bd0182b1c597cb157b8bf7c963ec27d745e52757b20",
@@ -73,13 +76,15 @@
     "openspec/tooling/hooks/artifact-feedback.mjs": "cd484b79a7aeb9aac1368dc2c2134547bc6297eae6761ff4c6a4d8e1daa91e07",
     "openspec/tooling/hooks/boundary-guard.mjs": "9156a0191b6b2d5af54f2ebac068af4ca6f9cef9ae2f49c9ddc0cabb766d8be7",
     "openspec/tooling/hooks/e2e-prune-reminder.mjs": "3dc22a25c0fa1b157622aa7dad212b88f90c30c827d0abe683325af5e7db75b3",
+    "openspec/tooling/hooks/hub-answers.mjs": "8667c384ea4b51afcce803a875a78340b27048f2be7c9b2de9ce9641db49c4f3",
+    "openspec/tooling/hooks/hub-upload.mjs": "6bf8e6a559a959608af819be61d5174c1029a33201439c4ebe0362e99c72f0b5",
     "openspec/tooling/hooks/planning-continue.mjs": "09a4aba51434d76cc0713a5c4c23ffeda637bf2573f6ec98b79309886b9abfa1",
     "openspec/tooling/hooks/planning-prompt.mjs": "75512348c6cd760646d7e3b65dfd76afec5b563a066ef8a4cadde7075416b8e8",
     "openspec/tooling/hooks/schema-starter.mjs": "dd8bb0fbcdde9cb072fad600f3a844bb265dbee8fef414c0e3aa9ece47f6dae4",
     "openspec/tooling/hooks/session-start.mjs": "b9b197e60c700290dda98660b4885b132bbd103bc243e1d049624220a9712f5b",
     "openspec/tooling/hooks/test-cases-run-limit.mjs": "1118411ebd8fe70e4744dca72e835881414e3c5960076854a463bdd945ffcf87",
     "openspec/tooling/hooks/test-run-guard.mjs": "56897c9cccb31bba0c51ab230fa62375b01f6c922aaa5d6e5ea82e82241e0c64",
-    "openspec/tooling/kit.json": "0dd7e6dffa61b8af7d609d705c965eabd40f01b35e60565556847398def8c8cf",
+    "openspec/tooling/kit.json": "b6f0da21899f9104ea8b5f83763359cbb5055d2a0bb273d35d40960295131b92",
     "openspec/tooling/lib/answers-lock.mjs": "c954cbd31d4e0c687a0693d43b22409f4f773a43f1ebe02ab3e91849f55fdad9",
     "openspec/tooling/lib/apply-report.mjs": "385a87e1cfa01f16cf82ed46e9850d73fd039c82dbd91e21562674b61e725cc7",
     "openspec/tooling/lib/clarifications.mjs": "d5482c298835bac0f9af4a1f725ac6cbc341a08875ea942eb1d0b1791d6bce17",
@@ -89,6 +94,9 @@
     "openspec/tooling/lib/e2e-record.mjs": "b7cbcb971885b63da494f027727653610995cf333e782e0141b840527e52c9d7",
     "openspec/tooling/lib/e2e-runs.mjs": "90f8582ddf50f2fe7e0264caafba3fca2ac24fb5976e2768fbcb5027e0951804",
     "openspec/tooling/lib/hook-io.mjs": "75a603499f6c97303c140e0ce372ac994c8e43ed28753bdfa5765316371efb0f",
+    "openspec/tooling/lib/hub-client.mjs": "7ca9b267981893a6dfb42d58f1987b69aea3424b05d58b12a8af58d9128c6400",
+    "openspec/tooling/lib/hub-pull.mjs": "25df045f0836d8231b06eb3e6883835b019c1b7f8532f2b89a9ffa80c64a3615",
+    "openspec/tooling/lib/hub-sync.mjs": "caecbae7487d2981c4f9a8aec8a95800368692db4a1afea6bcbbbfd26c6f44f2",
     "openspec/tooling/lib/markdown.mjs": "7b6b8f2cfb5165bfde7e207823eae054b1d868cc859c9408e76bb7400f056cac",
     "openspec/tooling/lib/markers.mjs": "87a872ce472b07228b245fdf52b0e9b2f6ed34fe5e72708fe43ec3ace5419566",
     "openspec/tooling/lib/plan.mjs": "3cc673ac3c7840243e80c5ae9410c59f9b74abd123f0d38971d50c56aae23a66",
@@ -105,5 +113,6 @@
     "openspec/tooling/lib/ui-inventory.mjs": "574d9603f8956c8dd63ad11c67c44a4816f61f14ae64524d9d76cb9d3d5b87f1",
     "openspec/tooling/lib/yaml.mjs": "61d4bc50c5e53e7572d083eb94aa35e97a699bf63dea8c5fe2c48046e919648e",
     "openspec/tooling/xdg/openspec/config.json": "2053eabec58ceae1edbab8311ecab8ccd4e3e97a9d692513c17327f9e401e961"
-  }
+  },
+  "mcpCreated": true
 }

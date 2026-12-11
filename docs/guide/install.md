@@ -18,8 +18,8 @@ suite, lint and type checks).
 ## Installing into a repository (once, by the team lead)
 
 ```bash
-npx github:cmdtorch/sdd_kit#v0.9.0 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.9.0 install
+npx github:cmdtorch/sdd_kit#v0.10.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.10.0 install
 ```
 
 Always name a release tag (`#v0.5.0`): without one, npx installs whatever is on `main`. Releases and their notes:
@@ -59,11 +59,40 @@ What the installer does:
 6. Runs `openspec update` with the kit profile: `new`, `continue`, `apply`, `verify`, … but not `propose`, which writes
    every artifact in one pass and so skips the question rounds. The skills go into the project only: one copy in
    `.agents/skills/<skill>/` and a link `.claude/skills/<skill>` to it. Nothing is written into your home folder.
-7. Ends with a self-check (`lint-kit`).
+7. Registers the kit's Hub MCP server `sdd-hub` in `.mcp.json` (created when the project has none). Your own MCP
+   servers stay as they are. The entry holds only references to the two Hub variables, never their values (see
+   [The Hub](#the-hub-optional)).
+8. Ends with a self-check (`lint-kit`).
 
-Nothing is written if a step cannot be done safely (e.g. invalid `settings.json`). Review the diff, then commit:
-`openspec/`, `.claude/settings.json`, `.claude/agents/`, `.claude/commands/`, `.agents/skills/openspec*/`, the links
-`.claude/skills/openspec*`, `.gitignore`.
+Nothing is written if a step cannot be done safely (e.g. invalid `settings.json` or `.mcp.json`). Review the diff,
+then commit: `openspec/`, `.claude/settings.json`, `.claude/agents/`, `.claude/commands/`, `.agents/skills/openspec*/`,
+the links `.claude/skills/openspec*`, `.mcp.json`, `.gitignore`.
+
+## The Hub (optional)
+
+The Hub is a website where the client answers the clarifying questions of a change by one link. The kit's side of
+it is off until each developer who wants it sets two environment variables, for example in the shell profile:
+
+```bash
+export SDD_HUB_URL=https://hub.example.com   # the address of your Hub
+export SDD_HUB_TOKEN=...                      # a token of this project, from the Hub
+```
+
+Never write the token into a file of the repository. `.mcp.json` passes both variables to the MCP server as
+references (`${SDD_HUB_URL:-}`), so Claude Code reads them from your environment when it starts the server. With
+either variable missing the Hub hooks do nothing and every Hub tool answers "Hub is not configured: set SDD_HUB_URL
+and SDD_HUB_TOKEN".
+
+The first time Claude Code opens the project after `.mcp.json` gained `sdd-hub`, it asks whether to use the
+project's MCP server `sdd-hub`. Approve it: the server runs locally from `openspec/tooling/bin/hub-mcp.mjs` and
+gives the agent the tools `hub_upload`, `hub_url`, `hub_status`, `hub_pull` and `hub_settle`. Without the approval
+the agent cannot call them; the same actions stay available in a terminal as
+`node openspec/tooling/bin/hub.mjs <upload|url|status|pull|settle|pending>`. `/mcp` in Claude Code shows the
+server and its state.
+
+`node openspec/tooling/bin/doctor.mjs` prints a `hub` line (`off` without the variables; with them, whether the
+Hub answers and takes the token) and an `.mcp.json` line that warns when `sdd-hub` is not registered; the fix is
+the kit update.
 
 ## Meta-repositories
 
@@ -114,12 +143,13 @@ The kit is committed with the repository; nothing is installed per developer exc
 
 ```bash
 npx github:cmdtorch/sdd_kit#v<version> update     # same as install
-npx github:cmdtorch/sdd_kit#v<version> status      # version, edited files, hooks, questions language
+npx github:cmdtorch/sdd_kit#v<version> status      # version, edited files, hooks, Hub MCP server, questions language
 ```
 
 - Kit files you did not edit are replaced; files the new version no longer ships are removed.
 - Kit files you edited are kept and reported. `--force` replaces them and keeps a `.sdd-kit-backup` copy.
 - Files that are not the kit's are never touched.
+- The `sdd-hub` entry of `.mcp.json` is added again if it was deleted; your own servers stay as they are.
 - Read the [changelog](../../CHANGELOG.md) before a MAJOR update.
 
 ### Upgrading from kit 0.7.0 (OpenSpec 1.x)
@@ -153,6 +183,7 @@ npx github:cmdtorch/sdd_kit#v<version> uninstall
 
 - Removes the kit files you did not edit.
 - Restores `config.yaml`, `settings.json` and `.gitignore`.
+- Removes the `sdd-hub` entry from `.mcp.json`, and the file itself when the kit created it and nothing else is in it.
 - Refuses while active changes still use the kit schemas: archive them first, or use `--force`.
 - OpenSpec skills stay as they are; run `openspec update` afterwards to return to your personal profile.
 
@@ -164,6 +195,8 @@ npx github:cmdtorch/sdd_kit#v<version> uninstall
 | "archive-gate: … no test carries the marker for …" | add `@scenario <capability> :: <Scenario name>` as a comment above the test (`openspec/protocols/testing.md` §3) |
 | "archive-gate: … no test review" | run the `test-reviewer` subagent, or record a human decision in `reviews/test-review.md` |
 | check-traceability: "marker names unknown scenario" in docs or sample code | list those paths in `openspec/markers-ignore`, one pattern per line (`docs/`, `**/examples`) |
+| doctor: "the Hub MCP server sdd-hub is not registered" | `.mcp.json` lost the entry, or is missing; run the kit `update`. If `.mcp.json` is not valid JSON, fix it first |
+| doctor: "hub: Hub could not be reached" or "rejected the token" | check `SDD_HUB_URL` and `SDD_HUB_TOKEN`; until then the hooks skip the Hub and the tools answer with an error |
 | doctor: "kit files edited" | intended edits stay yours. Otherwise `update --force` restores them, with backups |
 | "answers-gate: … belongs to the OpenSpec of the clone …" | a clone's own `openspec/` is not edited from the meta-repository root. Start a session in the clone to work on it |
 | "check-tasks: task group … names no repository" | meta-repository change: start each task group heading with its repository, `## 2. [backend] Order API` |
