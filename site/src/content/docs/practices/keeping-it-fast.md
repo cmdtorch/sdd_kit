@@ -89,7 +89,8 @@ differently.
 | Start the app yourself | When the agent asks who starts the application, give it the address of a running one. Start-up time is paid once. |
 
 The stage runs once, after the change's own tests, and only the change's E2E test files, never the whole E2E
-folder: the tests of other changes do not run. While a failing test is being fixed, only that test reruns; one run
+folder: `e2e-run.mjs` selects the files that reference the change's cases or scenarios itself, so the tests of
+other changes do not run. While a failing test is being fixed, only that test reruns; one run
 of the change's E2E files at the end proves the stage. A test
 gets three fix attempts, then the agent stops and asks you. Decide quickly: a waiting agent is the slow path.
 

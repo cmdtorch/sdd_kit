@@ -131,9 +131,10 @@ names and screenshot links in UI tasks; opening the screenshots before building 
 `real backend`, `stubbed backend` or `skipped`, the test folder, who starts the application), Playwright tests
 for every `e2e` test case (on `clarify` and `lean`: for the spec scenarios it lists; on changes stamped 0.9.0 or
 later only for the frontend with the real backend, one to three per capability), runs them only through `openspec/tooling/bin/e2e-run.mjs`, once, after the run of the
-change's own test files and the quality checks, never beside another test suite, and every run passes only the
-change's E2E test files after `--` (the files of the test folder holding a test that references a case or scenario
-of the change), never the whole folder, so the tests of other changes do not run; it fixes a failing test in at
+change's own test files and the quality checks, never beside another test suite, and every run runs only the
+change's E2E test files, which the script selects itself (the files of the test folder holding a test that
+references a case or scenario of the change), never the whole folder, so the tests of other changes do not run;
+files or a title after `--` only narrow a run while failing tests are fixed; it fixes a failing test in at
 most three attempts, rerunning only the failing tests until one run of the change's E2E test files at the end,
 and, in UI mode, compares
 every screenshot with the built screen. On `clarify-ai-qa` and `clarify-qa` the archive needs `e2e.md`;
@@ -224,7 +225,16 @@ command line (`--change <name>`, `--json`) and is called by the hooks.
   `@case <capability-path> :: <case name>`, with the same placement rules as a marker.
 - **E2E runs.** `openspec/tooling/bin/e2e-run.mjs --change <name> [-- <playwright args>]` runs
   `npx playwright test --reporter=json` in the test folder named in `e2e.md` (with `E2E_BASE_URL` when the
-  developer starts the application) with two workers, so a run does not lag the machine: `E2E_WORKERS` (a
+  developer starts the application) on only the change's E2E test files, which it selects itself: the files of
+  the test folder that reference (`@case` / `@scenario`) an item of the change that needs E2E, the same items as
+  the archive check (the cases labelled `e2e` on the test-case schemas, the scenarios under `## Scenarios` on
+  `clarify` and `lean`, the `e2e` plan rows of a meta-repository change; `lib/e2e-items.mjs`). It passes them,
+  relative to the test folder and sorted, before the arguments after `--` and shows them in its first output
+  line, so options such as `-g "<title>"`, `--headed` or `--workers 4` run within them; a file or folder argument
+  after `--` (not an option and not the value of an option such as `-g <title>` or `--project <name>`) is run as
+  given, with no file added. When no file of the folder references an item of the change, it stops with an error
+  naming the folder and the `@case` / `@scenario` reference to write, before Playwright starts and without a
+  recorded run. It runs with two workers, so a run does not lag the machine: `E2E_WORKERS` (a
   positive whole number or a percentage such as `50%`) replaces the number, a `--workers` or `-j` argument after
   `--` wins over both, and an invalid `E2E_WORKERS` ends the script before Playwright starts, without a recorded
   run. It appends the run to the change's `e2e-runs.json`: per test its file,
@@ -469,6 +479,7 @@ Shared libraries in `openspec/tooling/lib/`, used by the checks and hooks:
 | `openspec/tooling/lib/ui-inventory.mjs` | the `sources/ui/` folder (UI mode, accepted formats) and the parser for `ui-inventory.md` |
 | `openspec/tooling/lib/e2e-record.mjs` | parser for the E2E stage record `e2e.md`, its `## Pruning` section included |
 | `openspec/tooling/lib/e2e-prune.mjs` | the facts of the pruning for `e2e-prune.mjs`: an archived change's recorded tests that still exist, their kind, their coverage below the interface (through `markers.mjs`), the tests left for later by the cases and scenarios of open changes, and the archived changes still to prune |
+| `openspec/tooling/lib/e2e-items.mjs` | the items of a change that need an E2E test (the cases labelled `e2e`, the scenarios under `## Scenarios` that exist in the delta specs, the `e2e` plan rows of a meta-repository change) and the files of the E2E test folder that reference them, shared by `check-e2e.mjs` and `e2e-run.mjs` |
 | `openspec/tooling/lib/e2e-runs.mjs` | `e2e-runs.json`: the Playwright JSON report of a run (with the duration of each test), the fingerprints of the application and the test folder, the state id; the test files recorded by the runs of every change, active or archived (`recordedTestFiles`) |
 | `openspec/tooling/lib/reviews.mjs` | review input and review status |
 | `openspec/tooling/lib/apply-report.mjs` | parser for the implementation report `apply-report.md`, incl. its `## Repository: <name>` sections with `Command:` / `Result:` lines and the optional `## Subagent runs` lines |

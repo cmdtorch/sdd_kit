@@ -307,10 +307,10 @@ describe('subagents protocol: the final group', () => {
   // @scenario workflow/subagent-apply :: Failing tests of one E2E run go to one subagent
   test('the failing tests of one E2E run go to one subagent that reruns them, and the main agent runs the change E2E files again', () => {
     const s = section(8);
-    assert.match(s, /3\. The E2E stage \(`openspec\/protocols\/e2e\.md`\), when the change needs it, once, after the run of step 2: you write `e2e\.md` and run the change's E2E test files with `e2e-run\.mjs`, never the whole E2E folder/);
+    assert.match(s, /3\. The E2E stage \(`openspec\/protocols\/e2e\.md`\), when the change needs it, once, after the run of step 2: you write `e2e\.md` and run the change's E2E test files with `e2e-run\.mjs --change <change>`, which selects them itself, never the whole E2E folder/);
     assert.doesNotMatch(s, /make the full runs/);
     assert.match(s, /Hand the failing tests of one run to one new subagent together: it fixes the application code or the test, reruns only its tests through `e2e-run\.mjs`, makes at most three fix attempts per test \(`openspec\/protocols\/e2e\.md` §8\) and reports what still fails/);
-    assert.match(s, /Afterwards make one run of the change's E2E test files yourself/);
+    assert.match(s, /Afterwards make one run of the change's E2E test files yourself \(`e2e-run\.mjs --change <change>`, nothing after `--`\)/);
     assert.doesNotMatch(s, /Each E2E fix subagent makes one fix attempt/);
   });
 

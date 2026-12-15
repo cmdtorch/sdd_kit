@@ -41,12 +41,9 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseE2eRecord, E2E_FILE, MODES, SKIPPED, SCREEN_RESULTS, ACCEPTED, DIFFERENCES, PRUNING_STATUSES, PRUNING_KINDS } from '../lib/e2e-record.mjs';
 import { RUNS_FILE, normFolder, projectState, readRuns, recordedTestFiles, stateId } from '../lib/e2e-runs.mjs';
-import { collectCaseRefs, collectMarkers } from '../lib/markers.mjs';
-import { parseTestCases, TEST_CASES_FILE } from '../lib/test-cases.mjs';
-import { loadChangeDeltas, changeScenarios } from '../lib/spec-parser.mjs';
+import { e2eItems, e2ePlanRows, folderRefs, filesOfItem, refKeyword } from '../lib/e2e-items.mjs';
 import { scanUiFolder, isUiMode, UI_DIR } from '../lib/ui-inventory.mjs';
 import { changeDir, changeSchema, readChangeFile, isKitSchema, hasTestCases, KIT_SCHEMAS } from '../lib/project.mjs';
-import { parsePlan, E2E_LEVEL } from '../lib/plan.mjs';
 import { readClones, followsMetarepo } from '../lib/clones.mjs';
 import { makeReport, skippedReport, findingsFor, runCli, isMain, UsageError } from '../lib/report.mjs';
 
@@ -62,19 +59,7 @@ const ARCHIVED = /^archive\//;
 
 const list = (values) => values.join(', ');
 
-/**
- * The plan rows with the level `e2e` of a meta-repository change, one per scenario:
- * [{capability, scenario, line}]; [] for any other change.
- */
-export function e2ePlanRows(root, change) {
-  if (!followsMetarepo(root, change)) return [];
-  const out = new Map();
-  for (const r of parsePlan(readChangeFile(root, change, 'verification-plan.md') || '').coverage.rows) {
-    const k = `${r.capability}\0${r.scenario}`;
-    if (r.level === E2E_LEVEL && !out.has(k)) out.set(k, { capability: r.capability, scenario: r.scenario, line: r.line });
-  }
-  return [...out.values()];
-}
+export { e2ePlanRows };
 
 /** Meta-repository change: the E2E test folder is a folder of the root, outside every clone. */
 function checkRootFolder({ root, change, file, record: r, f }) {
@@ -169,54 +154,23 @@ const RUN_HINT = (change) => `run the E2E tests with \`node openspec/tooling/bin
 function checkCoverage(ctx) {
   ctx.items = [];
   if (!needsE2e(ctx)) return;
-  const { root, change, dir, schema, file, record: r, f } = ctx;
+  const { root, change, schema, file, record: r, f } = ctx;
   const folder = (ctx.folder = normFolder(r.tests));
   const abs = join(root, folder);
   if (!folder || !existsSync(abs) || !statSync(abs).isDirectory()) {
     f.error(file, r.testsLine, `the E2E test folder "${r.tests}" does not exist`, 'write the E2E tests of the change in that folder, or fix "Tests:"');
   }
-  const items = [];
-  if (hasTestCases(schema)) {
-    const content = readChangeFile(root, change, TEST_CASES_FILE);
-    if (content !== null) {
-      for (const c of parseTestCases(content).capabilities) {
-        for (const s of c.scenarios) {
-          for (const k of s.cases) {
-            if ((k.labels || []).includes('e2e')) items.push({ kind: 'case', capability: c.name, name: k.name, label: `E2E case "${k.name}" (${c.name})` });
-          }
-        }
-      }
-    }
-  } else {
-    const known = new Set(changeScenarios(loadChangeDeltas(root, dir)).map((s) => `${s.capability}\0${s.scenario}`));
-    for (const s of r.scenarios) {
-      if (!known.has(`${s.capability}\0${s.scenario}`)) {
-        f.error(file, s.line, `listed scenario "${s.scenario}" (${s.capability}) is not a scenario of the change's delta specs`, 'use the exact capability path and scenario name of a delta spec, or remove the line');
-        continue;
-      }
-      items.push({ kind: 'scenario', capability: s.capability, name: s.scenario, label: `E2E scenario "${s.scenario}" (${s.capability})` });
-    }
+  const { items, unknown } = e2eItems(root, change, r, schema);
+  for (const s of unknown) {
+    f.error(file, s.line, `listed scenario "${s.scenario}" (${s.capability}) is not a scenario of the change's delta specs`, 'use the exact capability path and scenario name of a delta spec, or remove the line');
   }
-  // meta-repository: `e2e` plan rows count like listed scenarios
-  for (const row of e2ePlanRows(root, change)) {
-    if (items.some((i) => i.kind === 'scenario' && i.capability === row.capability && i.name === row.scenario)) continue;
-    items.push({ kind: 'scenario', capability: row.capability, name: row.scenario, label: `E2E scenario "${row.scenario}" (${row.capability})` });
-  }
-  const refs = {};
-  const referenced = (item) => {
-    if (!refs[item.kind]) {
-      const found = item.kind === 'case' ? collectCaseRefs(root, { under: folder }).map((m) => [m.capability, m.name]) : collectMarkers(root, { under: folder }).map((m) => [m.capability, m.scenario]);
-      refs[item.kind] = new Set(found.map(([c, n]) => `${c}\0${n}`));
-    }
-    return refs[item.kind].has(`${item.capability}\0${item.name}`);
-  };
-  const keyword = (kind) => (kind === 'case' ? '@case' : '@scenario');
+  const refs = folderRefs(root, folder);
   for (const item of items) {
-    if (referenced(item)) {
+    if (filesOfItem(refs, item).length) {
       ctx.items.push(item);
       continue;
     }
-    f.error(file, null, `${item.label} has no E2E test: no test in ${folder}/ references it (tests outside the E2E test folder do not count)`, `write its E2E test in ${folder}/ with "${keyword(item.kind)} ${item.capability} :: ${item.name}" above it`);
+    f.error(file, null, `${item.label} has no E2E test: no test in ${folder}/ references it (tests outside the E2E test folder do not count)`, `write its E2E test in ${folder}/ with "${refKeyword(item.kind)} ${item.capability} :: ${item.name}" above it`);
   }
 }
 

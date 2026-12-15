@@ -374,14 +374,14 @@ describe("apply instruction: the change's own tests, the full suite only on requ
   });
 });
 
-describe("apply instruction: the E2E runs pass only the change's E2E test files (no CLI needed)", () => {
+describe("apply instruction: the E2E runs run only the change's E2E test files (no CLI needed)", () => {
   // @scenario e2e/tests :: Protocol forbids a run of the whole folder
-  test("the E2E sentence of every schema passes only the change's E2E test files after -- and never the whole E2E folder", () => {
+  test("the E2E sentence of every schema: the script selects the change's E2E test files itself and never runs the whole E2E folder", () => {
     for (const schema of KIT_SCHEMAS) {
       const a = applyInstruction(schema);
-      assert.match(a, /`node openspec\/tooling\/bin\/e2e-run\.mjs --change <name> -- <files>`, with only the change's E2E test files after `--` and never the whole E2E test folder \(`openspec\/protocols\/e2e\.md` section 7\)/, schema);
-      // no run of the script with nothing after `--change <name>`
-      assert.doesNotMatch(a, /e2e-run\.mjs --change <name>`/, schema);
+      assert.match(a, /`node openspec\/tooling\/bin\/e2e-run\.mjs --change <name>`, which runs only the change's E2E test files, selected by the script itself, and never the whole E2E test folder; files or `-g "<title>"` after `--` only narrow a run while failing tests are fixed \(`openspec\/protocols\/e2e\.md` sections 7-8\)/, schema);
+      assert.doesNotMatch(a, /-- <files>/, schema);
+      assert.doesNotMatch(a, /with only the change's E2E test files after `--`/, schema);
     }
   });
 });

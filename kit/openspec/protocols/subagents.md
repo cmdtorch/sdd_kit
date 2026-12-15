@@ -163,11 +163,12 @@ You run the final group yourself:
    the developer explicitly asks for it, after you say how long it takes (`openspec/protocols/testing.md` §6); its
    absence never blocks apply or the archive.
 3. The E2E stage (`openspec/protocols/e2e.md`), when the change needs it, once, after the run of step 2: you write
-   `e2e.md` and run the change's E2E test files with `e2e-run.mjs`, never the whole E2E folder; writing the E2E
-   tests goes to a new subagent. Hand the failing tests of one run to one new subagent together: it fixes the
-   application code or the test, reruns only its tests through `e2e-run.mjs`, makes at most three fix attempts per
-   test (`openspec/protocols/e2e.md` §8) and reports what still fails. Afterwards make one run of the change's E2E
-   test files yourself.
+   `e2e.md` and run the change's E2E test files with `e2e-run.mjs --change <change>`, which selects them itself,
+   never the whole E2E folder; writing the E2E tests goes to a new subagent. Hand the failing tests of one run to one
+   new subagent together: it fixes the application code or the test, reruns only its tests through `e2e-run.mjs`,
+   makes at most three fix attempts per test (`openspec/protocols/e2e.md` §8) and reports what still fails.
+   Afterwards make one run of the change's E2E test files yourself (`e2e-run.mjs --change <change>`, nothing after
+   `--`).
 4. Write `apply-report.md` (`openspec/protocols/apply.md` §7), then the consent list and the ready message.
 
 You write only the change's own files: `tasks.md` check marks, `apply-report.md`, `e2e.md`, `clarifications.md`.

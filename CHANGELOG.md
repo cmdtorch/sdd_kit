@@ -22,8 +22,13 @@ stage also ran every test of the E2E folder, other changes' tests included.
   Its absence never blocks apply or the archive. `Full suite` stays an optional line of the file. Your CI still runs
   the full suite on the pull request, so keep it there.
 - **E2E runs only the change's E2E test files.** The stage runs once, after the change's own tests, and every run of
-  `e2e-run.mjs` passes the change's E2E test files after `--`, never the whole E2E folder, so other changes' E2E
-  tests do not run. While tests are fixed only the failing ones rerun, then one run of the change's E2E files.
+  `e2e-run.mjs --change <name>` runs only the change's E2E test files, never the whole E2E folder, so other changes'
+  E2E tests do not run. The script selects them itself: the files of the `Tests:` folder that reference
+  (`@case` / `@scenario`) a case or scenario of the change that needs E2E, shown in its first output line. Options
+  after `--` (`-g "<title>"`, `--headed`, `--workers 4`) run within those files; files after `--` narrow a run
+  while failing tests are fixed and are run as given. A change without a test that references it gets an error
+  naming the folder and the reference to write, instead of a run. While tests are fixed only the failing ones
+  rerun, then one run of the change's E2E files.
 - **Changes in flight switch at the kit update.** The rule has no stamp gate: the exception for changes stamped
   below 0.7.0 or without a stamp is gone, and an open change follows the new rule from the update on.
 - **The guard stays.** `test-run-guard` still blocks the `Full suite` command inside a `task-implementer` subagent
