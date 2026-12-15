@@ -228,9 +228,12 @@ command line (`--change <name>`, `--json`) and is called by the hooks.
   developer starts the application) on only the change's E2E test files, which it selects itself: the files of
   the test folder that reference (`@case` / `@scenario`) an item of the change that needs E2E, the same items as
   the archive check (the cases labelled `e2e` on the test-case schemas, the scenarios under `## Scenarios` on
-  `clarify` and `lean`, the `e2e` plan rows of a meta-repository change; `lib/e2e-items.mjs`). It passes them,
-  relative to the test folder and sorted, before the arguments after `--` and shows them in its first output
-  line, so options such as `-g "<title>"`, `--headed` or `--workers 4` run within them; a file or folder argument
+  `clarify` and `lean`, the `e2e` plan rows of a meta-repository change; `lib/e2e-items.mjs`). It passes each,
+  sorted, as an exact pattern of its path from the project root (`/(?:^|\/)<path>$/`, the test folder and the path
+  in it, regular-expression characters escaped and `/` as `\/`, such as `/(?:^|\/)e2e\/export\.spec\.ts$/`:
+  Playwright reads a plain name as an unanchored, case-insensitive regular expression on the absolute path, so
+  `export.spec.ts` would also run `bulk-export.spec.ts`, and without the folder `orders/export.spec.ts`), before the arguments
+  after `--` and shows them in its first output line, so options such as `-g "<title>"`, `--headed` or `--workers 4` run within them; a file or folder argument
   after `--` (not an option and not the value of an option such as `-g <title>` or `--project <name>`) is run as
   given, with no file added. When no file of the folder references an item of the change, it stops with an error
   naming the folder and the `@case` / `@scenario` reference to write, before Playwright starts and without a

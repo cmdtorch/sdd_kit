@@ -12,7 +12,10 @@
 // with a failing test is still recorded.
 // Files: only the change's E2E test files run. Without a file or folder argument after `--` the script selects
 // them itself: the files of the test folder that reference (@case / @scenario) an item of the change that needs
-// E2E (lib/e2e-items.mjs, the items of check-e2e's coverage), passed before the developer's arguments, so
+// E2E (lib/e2e-items.mjs, the items of check-e2e's coverage), each passed as an exact pattern of its path from
+// the project root, `/(?:^|\/)<escaped path>$/` such as `/(?:^|\/)e2e\/export\.spec\.ts$/` (Playwright reads a
+// plain name as an unanchored, case-insensitive regular expression, so `export.spec.ts` would also run
+// `bulk-export.spec.ts`; the folder keeps `orders/export.spec.ts` out), before the developer's arguments, so
 // options such as -g "<title>" or --headed run within them. A file or folder argument after `--` (not an option,
 // not the value of an option such as -g <title> or --workers <n>) is the developer's choice: the arguments go to
 // Playwright as given, no file added. When no file of the folder references an item of the change, the script
@@ -42,10 +45,12 @@ const USAGE = `Usage: e2e-run.mjs --change <name> [--root <dir>] [-- <playwright
 Runs \`npx playwright test --reporter=json --workers=2\` in the E2E test folder named in ${E2E_FILE} and
 records the run in the change's e2e-runs.json. Only the change's E2E test files run: the script selects the
 files of the folder that reference (@case / @scenario) a case or scenario of the change that needs E2E and
-passes them before the arguments after \`--\`. Options after \`--\` (such as -g "<title>" or --headed) run
-within those files; a file or folder argument after \`--\` is run as given, with no file added. Without a
-file that references the change the script stops before Playwright starts. --state prints the current state
-id for "## No new run needed".
+passes each as an exact pattern of its path from the project root, /(?:^|\\/)<escaped path>$/
+(e2e/export.spec.ts: /(?:^|\\/)e2e\\/export\\.spec\\.ts$/), so a file with a similar name or in another
+folder does not run, before the arguments after \`--\`. Options after \`--\` (such as -g "<title>" or
+--headed) run within those files; a file or folder argument after \`--\` is run as given, with no file
+added. Without a file that references the change the script stops before Playwright starts. --state
+prints the current state id for "## No new run needed".
 
 Workers: Playwright runs with two workers. The environment variable ${WORKERS_ENV} replaces the number (a
 positive whole number or a percentage such as 50%); a --workers or -j argument after \`--\` wins over both.`;
@@ -151,12 +156,12 @@ console.log(`${NAME}: run recorded in ${relative(root, file)}`);
 process.exit(code);
 
 /**
- * The change's E2E test files, relative to the test folder: the files that reference an item of the change
- * that needs E2E. Ends the script when there is none.
+ * The change's E2E test files, as exact patterns of their paths from the project root: the files that
+ * reference an item of the change that needs E2E. Ends the script when there is none.
  */
 function changeFiles() {
   const { items } = e2eItems(root, args.change, record, changeSchema(root, args.change));
-  const found = e2eTestFiles(root, folder, items).map((f) => f.rel);
+  const found = e2eTestFiles(root, folder, items).map((f) => exactPattern(f.file));
   if (found.length) return found;
   const reference = items.length
     ? `"${refKeyword(items[0].kind)} ${items[0].capability} :: ${items[0].name}"`
@@ -164,6 +169,18 @@ function changeFiles() {
   fail(
     `no test in ${folder}/ references a case or scenario of the change that needs E2E: write the change's E2E tests in ${folder}/ with ${reference} above each test; Playwright was not started and no run is recorded`,
   );
+}
+
+/**
+ * The exact pattern of a file for Playwright: `/(?:^|\/)<path>$/`, the path from the project root (the test
+ * folder, then the path in it) with forward slashes, regular-expression characters escaped and `/` as `\/`.
+ * Playwright reads a `/…/` argument as the regular expression itself (any other argument as an unanchored,
+ * case-insensitive one), tested on the absolute path: the pattern matches that file alone, neither
+ * `bulk-export.spec.ts` nor `orders/export.spec.ts` for `e2e/export.spec.ts`.
+ */
+function exactPattern(rel) {
+  const path = rel.replace(/\\/g, '/').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/\//g, '\\/');
+  return `/(?:^|\\/)${path}$/`;
 }
 
 /** True when the developer's arguments name a file or folder: a positional argument, not an option's value. */

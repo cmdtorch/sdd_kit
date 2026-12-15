@@ -204,14 +204,17 @@ node openspec/tooling/bin/e2e-run.mjs --change <change> -- export.spec.ts    # w
 - **Only the change's E2E test files.** `e2e-run.mjs` runs only the change's E2E test files, which it selects
   itself, and never the whole E2E test folder, so the tests of other changes do not run. It selects the files of the
   `Tests:` folder that hold a test referencing a case or scenario of the change (an `@case` of its `e2e` cases or an
-  `@scenario` of its listed scenarios) and passes them to Playwright before the arguments after `--`; its first
-  output line shows the command with them. Options after `--` (`-g "<title>"`, `--headed`, `--workers 4`) run
-  within those files. Files or a title after `--` only narrow a run while failing tests are fixed (§8): a file or
-  folder after `--` is run as given, with no file added. For example, in the folder `e2e/`, `export.spec.ts` holds
-  tests that reference the change's scenarios and `login.spec.ts` only tests of an archived change: the script
-  passes only `export.spec.ts` to Playwright; `login.spec.ts` is not run. When no file of the folder references the
-  change, the script stops with an error that names the folder and the reference to write; no run is recorded:
-  write the reference above the test (§6) and run again. The archive check judges each case or scenario by the
+  `@scenario` of its listed scenarios) and passes each to Playwright as an exact pattern of its path from the
+  project root, `/(?:^|\/)<path>$/` with regular-expression characters escaped, so a file with a similar name or of
+  the same name in another folder does not run; they come before the arguments after `--`, and its first output line shows the command with them. Options after
+  `--` (`-g "<title>"`, `--headed`, `--workers 4`) run within those files. Files or a title after `--` only narrow a
+  run while failing tests are fixed (§8): a file or folder after `--` is run as given, with no file added. For
+  example, in the folder `e2e/`, `export.spec.ts` holds tests that reference the change's scenarios and
+  `login.spec.ts` only tests of an archived change: the script passes only `export.spec.ts` to Playwright, as the
+  exact pattern `/(?:^|\/)e2e\/export\.spec\.ts$/`, so neither `login.spec.ts` nor a `bulk-export.spec.ts` nor an
+  `orders/export.spec.ts` is run.
+  When no file of the folder references the change, the script stops with an error that names the folder and the
+  reference to write; no run is recorded: write the reference above the test (§6) and run again. The archive check judges each case or scenario by the
   latest recorded run that holds its test (§10), so the runs of other changes are not needed.
 - It runs `npx playwright test --reporter=json` in the `Tests:` folder (arguments after `--` go to Playwright)
   with two workers, so the machine does not lag; the developer sets another number with `E2E_WORKERS` (`4`,

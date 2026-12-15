@@ -58,7 +58,7 @@ describe('e2e protocol: only the change\'s E2E test files run', () => {
 
   test('the example: the script runs export.spec.ts, which references the change, and not login.spec.ts of an archived change', () => {
     const s = section(7, 'Running the tests');
-    assert.match(s, /in the folder `e2e\/`, `export\.spec\.ts` holds tests that reference the change's scenarios and `login\.spec\.ts` only tests of an archived change: the script passes only `export\.spec\.ts` to Playwright; `login\.spec\.ts` is not run/);
+    assert.match(s, /in the folder `e2e\/`, `export\.spec\.ts` holds tests that reference the change's scenarios and `login\.spec\.ts` only tests of an archived change: the script passes only `export\.spec\.ts` to Playwright, as the exact pattern `\/\(\?:\^\|\\\/\)e2e\\\/export\\\.spec\\\.ts\$\/`, so neither `login\.spec\.ts` nor a `bulk-export\.spec\.ts` nor an `orders\/export\.spec\.ts` is run/);
   });
 
   // @scenario workflow/test-runs :: E2E only after the end run

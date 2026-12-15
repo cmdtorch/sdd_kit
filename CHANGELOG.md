@@ -24,7 +24,10 @@ stage also ran every test of the E2E folder, other changes' tests included.
 - **E2E runs only the change's E2E test files.** The stage runs once, after the change's own tests, and every run of
   `e2e-run.mjs --change <name>` runs only the change's E2E test files, never the whole E2E folder, so other changes'
   E2E tests do not run. The script selects them itself: the files of the `Tests:` folder that reference
-  (`@case` / `@scenario`) a case or scenario of the change that needs E2E, shown in its first output line. Options
+  (`@case` / `@scenario`) a case or scenario of the change that needs E2E, each passed to Playwright as an exact
+  pattern of its path from the project root (`e2e/export.spec.ts` becomes `/(?:^|\/)e2e\/export\.spec\.ts$/`), so
+  a file with a similar name such as `bulk-export.spec.ts` or of the same name in another folder such as
+  `e2e/orders/export.spec.ts` does not run, shown in its first output line. Options
   after `--` (`-g "<title>"`, `--headed`, `--workers 4`) run within those files; files after `--` narrow a run
   while failing tests are fixed and are run as given. A change without a test that references it gets an error
   naming the folder and the reference to write, instead of a run. While tests are fixed only the failing ones

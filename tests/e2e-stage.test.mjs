@@ -301,7 +301,7 @@ function e2eProject({ schema = 'clarify-ai-qa', record = e2eMd(), cases = [{ nam
 }
 
 /** The change's E2E test files of e2eProject, as e2e-run.mjs selects them (sorted, relative to e2e/). */
-const OWN_FILES = ['empty-month.spec.ts', 'two-sales.spec.ts'];
+const OWN_FILES = ['/(?:^|\\/)e2e\\/empty-month\\.spec\\.ts$/', '/(?:^|\\/)e2e\\/two-sales\\.spec\\.ts$/'];
 const SPECS = { two: { file: 'two-sales.spec.ts', title: 'exports two sales', line: 5 }, empty: { file: 'empty-month.spec.ts', title: 'exports an empty month', line: 5 } };
 
 /** A Playwright JSON report for the e2e/ folder. `results`: {two: 'expected'|'unexpected'|'skipped'|'flaky', empty: ...}. */
@@ -505,7 +505,7 @@ describe('e2e-run.mjs (design D3)', () => {
     assert.equal(r.code, 0, r.err);
     const lines = r.out.trimEnd().split('\n');
     assert.equal(lines.length, 3, r.out);
-    assert.match(lines[0], /^sdd-kit e2e-run: npx playwright test --reporter=json --workers=2 empty-month\.spec\.ts two-sales\.spec\.ts {2}\(in e2e\/\)$/);
+    assert.equal(lines[0], `sdd-kit e2e-run: npx playwright test --reporter=json --workers=2 ${OWN_FILES.join(' ')}  (in e2e/)`);
     assert.match(lines[1], /^sdd-kit e2e-run: 2 test\(s\): 2 passed, 0 failed, 0 skipped; retries 0; state [0-9a-f]{8}$/);
     assert.equal(lines[2], `sdd-kit e2e-run: run recorded in ${C}/${RUNS_FILE}`);
     // the state id is hex and could contain the digits of a duration by chance
@@ -656,6 +656,23 @@ function ownFilesProject({ schema = 'lean', exportRefs } = {}) {
 const exportReport = (root) => playwrightReport(join(root, 'e2e'), [{ file: 'export.spec.ts', title: 'exports two sales', line: 5, status: 'expected' }]);
 /** The arguments after `playwright test --reporter=json` of the only Playwright call. */
 const afterReporter = (r) => pwArgsOf(r).slice(3);
+/** The exact pattern e2e-run.mjs passes for e2e/export.spec.ts (its path from the project root). */
+const EXPORT_PATTERN = '/(?:^|\\/)e2e\\/export\\.spec\\.ts$/';
+/**
+ * A file argument read as Playwright 1.63 reads it (parseLocationArg, then forceRegExp): a trailing
+ * `:line[:col]` is stripped; `/…/flags` becomes that regular expression, anything else `new RegExp(arg, 'gi')`.
+ * Returns a test of an absolute file path.
+ */
+function playwrightFileFilter(arg) {
+  const location = arg.match(/^(.*?):(\d+):?(\d+)?$/);
+  const file = location ? location[1] : arg;
+  const m = file.match(/^\/(.*)\/([gi]*)$/);
+  const re = m ? new RegExp(m[1], m[2]) : new RegExp(file, 'gi');
+  return (path) => {
+    re.lastIndex = 0;
+    return re.test(path);
+  };
+}
 
 describe('e2e-run.mjs selects the change\'s E2E test files', () => {
   // @scenario e2e/tests :: Another change's E2E test is not run
@@ -663,7 +680,7 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     const root = ownFilesProject();
     const r = e2eRun(root, exportReport(root));
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual(afterReporter(r), ['--workers=2', 'export.spec.ts']);
+    assert.deepEqual(afterReporter(r), ['--workers=2', EXPORT_PATTERN]);
     assert.equal(pwArgsOf(r).includes('login.spec.ts'), false);
     assert.equal(runsOf(root).length, 1);
   });
@@ -673,7 +690,7 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     const root = ownFilesProject({ schema: 'clarify-ai-qa' });
     const r = e2eRun(root, exportReport(root));
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual(afterReporter(r), ['--workers=2', 'export.spec.ts']);
+    assert.deepEqual(afterReporter(r), ['--workers=2', EXPORT_PATTERN]);
   });
 
   // @scenario e2e/tests :: Title filter stays within the change's files
@@ -681,7 +698,7 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     const root = ownFilesProject();
     const r = e2eRun(root, exportReport(root), ['--', '-g', 'two sales']);
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual(afterReporter(r), ['--workers=2', 'export.spec.ts', '-g', 'two sales']);
+    assert.deepEqual(afterReporter(r), ['--workers=2', EXPORT_PATTERN, '-g', 'two sales']);
     assert.equal(pwArgsOf(r).includes('login.spec.ts'), false);
   });
 
@@ -690,9 +707,9 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     const root = ownFilesProject();
     const r = e2eRun(root, exportReport(root), ['--', '--workers', '4', '--headed']);
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual(afterReporter(r), ['export.spec.ts', '--workers', '4', '--headed']);
+    assert.deepEqual(afterReporter(r), [EXPORT_PATTERN, '--workers', '4', '--headed']);
     const project = e2eRun(root, exportReport(root), ['--', '--project=chromium', '--retries', '0']);
-    assert.deepEqual(project.calls.at(-1).args.slice(3), ['--workers=2', 'export.spec.ts', '--project=chromium', '--retries', '0']);
+    assert.deepEqual(project.calls.at(-1).args.slice(3), ['--workers=2', EXPORT_PATTERN, '--project=chromium', '--retries', '0']);
   });
 
   // @scenario e2e/tests :: Files named after the separator are run as given
@@ -711,7 +728,52 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     const root = ownFilesProject();
     const r = e2eRun(root, exportReport(root));
     assert.equal(r.code, 0, r.err);
-    assert.equal(r.out.split('\n')[0], 'sdd-kit e2e-run: npx playwright test --reporter=json --workers=2 export.spec.ts  (in e2e/)');
+    assert.equal(r.out.split('\n')[0], `sdd-kit e2e-run: npx playwright test --reporter=json --workers=2 ${EXPORT_PATTERN}  (in e2e/)`);
+  });
+
+  // @scenario e2e/tests :: A file with a similar name is not run
+  test('the exact pattern matches export.spec.ts and no file with a similar name', () => {
+    const root = ownFilesProject();
+    for (const f of ['bulk-export.spec.ts', 'export-spec-ts.js']) writeFileSync(join(root, 'e2e', f), specFile('signs in', [scenarioRef('Successful login', LOGIN_CAP)]));
+    const r = e2eRun(root, exportReport(root));
+    assert.equal(r.code, 0, r.err);
+    const files = afterReporter(r).filter((a) => !a.startsWith('-'));
+    assert.deepEqual(files, [EXPORT_PATTERN]);
+    const matches = playwrightFileFilter(files[0]);
+    assert.equal(matches(join(root, 'e2e', 'export.spec.ts')), true);
+    assert.equal(matches(join(root, 'e2e', 'bulk-export.spec.ts')), false);
+    assert.equal(matches(join(root, 'e2e', 'export-spec-ts.js')), false);
+    // the reading the pattern replaces: the plain name also ran the files with a similar name
+    const plain = playwrightFileFilter('export.spec.ts');
+    assert.equal(plain(join(root, 'e2e', 'bulk-export.spec.ts')), true);
+    assert.equal(plain(join(root, 'e2e', 'export-spec-ts.js')), true);
+  });
+
+  // @scenario e2e/tests :: A file in a subfolder keeps its folder
+  test('a file in a subfolder is passed with its folder', () => {
+    const root = ownFilesProject({ exportRefs: [scenarioRef('Successful login', LOGIN_CAP)] });
+    mkdirSync(join(root, 'e2e', 'orders'));
+    writeFileSync(join(root, 'e2e', 'orders', 'export.spec.ts'), specFile('exports two sales', [scenarioRef('Successful export')]));
+    const report = playwrightReport(join(root, 'e2e'), [{ file: 'orders/export.spec.ts', title: 'exports two sales', line: 5, status: 'expected' }]);
+    const r = e2eRun(root, report);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(afterReporter(r), ['--workers=2', '/(?:^|\\/)e2e\\/orders\\/export\\.spec\\.ts$/']);
+    const matches = playwrightFileFilter(afterReporter(r)[1]);
+    assert.equal(matches(join(root, 'e2e', 'orders', 'export.spec.ts')), true);
+    assert.equal(matches(join(root, 'e2e', 'export.spec.ts')), false);
+  });
+
+  // @scenario e2e/tests :: A file of the same name in a subfolder is not run
+  test('the pattern of e2e/export.spec.ts does not match e2e/orders/export.spec.ts', () => {
+    const root = ownFilesProject();
+    mkdirSync(join(root, 'e2e', 'orders'));
+    writeFileSync(join(root, 'e2e', 'orders', 'export.spec.ts'), specFile('signs in', [scenarioRef('Successful login', LOGIN_CAP)]));
+    const r = e2eRun(root, exportReport(root));
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(afterReporter(r), ['--workers=2', EXPORT_PATTERN]);
+    const matches = playwrightFileFilter(EXPORT_PATTERN);
+    assert.equal(matches(join(root, 'e2e', 'export.spec.ts')), true);
+    assert.equal(matches(join(root, 'e2e', 'orders', 'export.spec.ts')), false);
   });
 
   // @scenario e2e/tests :: No E2E test of the change yet
