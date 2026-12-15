@@ -139,7 +139,7 @@ test('an expired code leaves the total unchanged', () => {
 			label: 'Review',
 			who: 'agent',
 			title: 'Would this test fail if the feature broke?',
-			agent: 'A test reviewer checks that every THEN is really asserted. Then the full suite runs.',
+			agent: 'A test reviewer checks that every THEN is really asserted. Then the change\'s own tests run once.',
 			you: 'Nothing. The agent fixes the findings; what it cannot fix comes to you.',
 			voiceOver: 'A reviewer asks one question of every test: would it fail if the feature broke?',
 			file: 'reviews/test-review.md',

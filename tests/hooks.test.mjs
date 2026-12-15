@@ -147,6 +147,14 @@ describe('artifact-feedback (PostToolUse)', () => {
     const out = JSON.parse(post(root, `${C}/specs/inventory/sales-export/spec.md`).stdout);
     assert.match(out.hookSpecificOutput.additionalContext, /check-specs/);
   });
+
+  test("once every task is checked the note asks for the change's own test files and the quality checks, not the full suite", () => {
+    const root = project();
+    const out = JSON.parse(post(root, `${C}/tasks.md`).stdout);
+    const ctx = out.hookSpecificOutput.additionalContext;
+    assert.match(ctx, /all tasks of "add-sales-export" are checked\. Before you report it done: run the change's own test files, each with the one-file command, and the quality checks and fix what fails/);
+    assert.doesNotMatch(ctx, /full (test )?suite/i);
+  });
 });
 
 describe('session-start', () => {
@@ -174,6 +182,12 @@ describe('session-start', () => {
     assert.match(ctx, /- new-thing \[clarify\] — next artifact: clarifications/);
     assert.match(ctx, /1 other change\(s\) use their own schema/);
     assert.doesNotMatch(ctx, /WARNING/);
+  });
+
+  test("a change with every task done is told to run the change's own tests, then archive", () => {
+    const ctx = JSON.parse(start(project()).stdout).hookSpecificOutput.additionalContext;
+    assert.match(ctx, /- add-sales-export \[clarify\] — all tasks done — run the change's own tests, then archive/);
+    assert.doesNotMatch(ctx, /full test suite/);
   });
 
   test('lists unanswered questions', () => {

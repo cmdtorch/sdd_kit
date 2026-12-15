@@ -40,11 +40,11 @@ function checkRepositories({ root, change, doc, file, f }) {
       continue;
     }
     seen.add(r.name);
-    if (!r.commands.length) f.error(file, r.line, `the section for \`${r.name}\` names no command (no "Command:" line)`, 'write the full-suite and quality-check commands you ran in that repository, or "Command: none" when it has no tests');
+    if (!r.commands.length) f.error(file, r.line, `the section for \`${r.name}\` names no command (no "Command:" line)`, 'write the commands you ran in that repository for the change\'s own test files and the quality checks, or "Command: none" when it has no tests');
     if (!r.results.length) f.error(file, r.line, `the section for \`${r.name}\` has no result (no "Result:" line)`, 'write what the commands reported, or "Result: no tests"');
   }
   for (const name of taskRepositories(root, change)) {
-    if (!seen.has(name)) f.error(file, null, `section "## Repository: ${name}" is missing: a task group names \`${name}\``, `run the full suite and quality checks of ${name} with its own commands and write "Command:" and "Result:" lines under "## Repository: ${name}" (openspec/protocols/metarepo.md)`);
+    if (!seen.has(name)) f.error(file, null, `section "## Repository: ${name}" is missing: a task group names \`${name}\``, `run the change's own test files and the quality checks of ${name} with its own commands and write "Command:" and "Result:" lines under "## Repository: ${name}" (openspec/protocols/metarepo.md)`);
   }
 }
 

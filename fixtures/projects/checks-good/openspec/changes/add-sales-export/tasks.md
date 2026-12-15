@@ -7,4 +7,4 @@
 ## 2. Integration
 
 - [x] 2.1 Run the test-reviewer subagent and fix blocker/major findings
-- [x] 2.2 Run the full suite and the quality checks and verify they pass
+- [x] 2.2 Run the change's own test files and the quality checks and verify they pass

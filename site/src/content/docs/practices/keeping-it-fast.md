@@ -7,8 +7,9 @@ A change costs time in three places: waiting for your answers, test runs during 
 of the fixes are a setting you make once per project.
 
 :::note
-The run-side speed-ups below arrived in kit 0.6.0–0.7.0. Changes started on an older kit keep their old rules,
-so update the kit first and start new changes on it.
+The run-side speed-ups below arrived in kit 0.6.0–0.11.0. Changes started on an older kit keep most of their old
+rules, so update the kit first and start new changes on it. One rule holds for every change from 0.11.0 on, in
+flight or new: apply runs only the change's own tests.
 :::
 
 ## Check your kit version
@@ -51,7 +52,7 @@ Apply works from the artifacts. A planning conversation left in the context is p
 
 ## Tell the kit how your tests run
 
-This is the largest saving during apply. The file `openspec/test-commands.md` holds three commands:
+This is the largest saving during apply. The file `openspec/test-commands.md` holds up to three commands:
 
 ```markdown
 # Test commands
@@ -61,13 +62,20 @@ This is the largest saving during apply. The file `openspec/test-commands.md` ho
 - Full suite: `make test` — 12 min
 ```
 
-With it, every task group runs only its own test files, and the full suite runs once at the end. Without it the
-agent falls back to wider runs: a folder or the whole suite, many times.
+Apply runs only the change's own test files: the ones it creates or changes and the existing test files of the
+code it changes, each with the one-file command. Every task group runs its own files, and after the last group the
+agent runs all of the change's own files once, with the quality checks; after a fix only the failing files run
+again. No folder of tests and no full suite runs during apply. In one measured change the full suite took about
+7.5 of 11 hours, the change's own tests 11 minutes.
+
+The full suite runs only when you ask for it. The agent first says how long it takes, from the duration on the
+`Full suite` line, or that none is written; its absence never blocks apply or the archive. Your CI still runs the
+full suite on the pull request.
 
 - The agent drafts the file on the first `clarify` change. Review the draft; do not decline it.
 - Add the flags that make a run cheap, such as reusing the test database.
-- Write the duration of the full suite. A long run then starts in the background, where no time limit cuts it
-  off before it reports.
+- Write the durations. A long run then starts in the background, where no time limit cuts it off before it
+  reports, and the agent can tell you what a full suite costs before you ask for one.
 
 ## E2E: keep the tests, change how they run
 
@@ -80,7 +88,10 @@ differently.
 | `reuseExistingServer: true` | In the `webServer` of your `playwright.config`: E2E uses the application that is already running. A config the kit wrote has it; add it by hand to an older one. |
 | Start the app yourself | When the agent asks who starts the application, give it the address of a running one. Start-up time is paid once. |
 
-While a failing test is being fixed, only that test reruns; one full run at the end proves the stage. A test
+The stage runs once, after the change's own tests, and only the change's E2E test files, never the whole E2E
+folder: `e2e-run.mjs` selects the files that reference the change's cases or scenarios itself, so the tests of
+other changes do not run. While a failing test is being fixed, only that test reruns; one run
+of the change's E2E files at the end proves the stage. A test
 gets three fix attempts, then the agent stops and asks you. Decide quickly: a waiting agent is the slow path.
 
 A backend-only change gets no E2E. To skip the stage for one change, say so; the cases are then listed under

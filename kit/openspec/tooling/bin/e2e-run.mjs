@@ -5,11 +5,21 @@
 //   node openspec/tooling/bin/e2e-run.mjs --change <name> [-- <playwright args>]
 //   node openspec/tooling/bin/e2e-run.mjs --change <name> --state
 // Reads e2e.md of the change (the "Tests:" folder and "Start:"), runs `npx playwright test --reporter=json
-// --workers=2 [args]` in the test folder (with E2E_BASE_URL set when the developer starts the application), and appends
+// --workers=2 [files] [args]` in the test folder (with E2E_BASE_URL set when the developer starts the application), and appends
 // the run to <change>/e2e-runs.json: the result of each test with the @case / @scenario references above it,
 // the retries setting, the durations of the run and of each test (written only to the file, never printed),
 // and the fingerprints of the project (lib/e2e-runs.mjs). Playwright's exit code is passed through: a run
 // with a failing test is still recorded.
+// Files: only the change's E2E test files run. Without a file or folder argument after `--` the script selects
+// them itself: the files of the test folder that reference (@case / @scenario) an item of the change that needs
+// E2E (lib/e2e-items.mjs, the items of check-e2e's coverage), each passed as an exact pattern of its path from
+// the project root, `/(?:^|\/)<escaped path>$/` such as `/(?:^|\/)e2e\/export\.spec\.ts$/` (Playwright reads a
+// plain name as an unanchored, case-insensitive regular expression, so `export.spec.ts` would also run
+// `bulk-export.spec.ts`; the folder keeps `orders/export.spec.ts` out), before the developer's arguments, so
+// options such as -g "<title>" or --headed run within them. A file or folder argument after `--` (not an option,
+// not the value of an option such as -g <title> or --workers <n>) is the developer's choice: the arguments go to
+// Playwright as given, no file added. When no file of the folder references an item of the change, the script
+// stops with an error naming the folder and the reference to write: Playwright is not started, no run recorded.
 // Workers: two, so a run does not take the whole machine. E2E_WORKERS replaces the number (a positive whole
 // number or a percentage such as 50%); a --workers or -j argument after `--` wins over both.
 // --state prints the current state id, for "## No new run needed" in e2e.md.
@@ -18,19 +28,29 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from '../lib/report.mjs';
-import { findRoot, changeDir, readChangeFile } from '../lib/project.mjs';
+import { findRoot, changeDir, changeSchema, readChangeFile } from '../lib/project.mjs';
 import { parseE2eRecord, E2E_FILE, SKIPPED, MODES } from '../lib/e2e-record.mjs';
 import { normFolder, projectState, stateId, parsePlaywrightReport, withRefs, appendRun } from '../lib/e2e-runs.mjs';
+import { e2eItems, e2eTestFiles, refKeyword } from '../lib/e2e-items.mjs';
 
 const NAME = 'sdd-kit e2e-run';
 const WORKERS_ENV = 'E2E_WORKERS';
 const DEFAULT_WORKERS = '2';
+// Playwright options that take the next argument as their value (an `--option=value` form holds it itself);
+// -u, --update-snapshots and --only-changed take an optional value, which Playwright reads from the next argument too.
+const VALUE_OPTIONS = new Set(['-g', '--grep', '--grep-invert', '-j', '--workers', '--project', '-c', '--config', '--reporter', '--retries', '--timeout', '--global-timeout', '--max-failures', '--repeat-each', '--shard', '--output', '--trace', '--tsconfig', '--ui-host', '--ui-port', '--test-list', '--test-list-invert', '-u', '--update-snapshots', '--update-source-method', '--only-changed']);
 const USAGE = `Usage: e2e-run.mjs --change <name> [--root <dir>] [-- <playwright args>]
        e2e-run.mjs --change <name> --state
 
 Runs \`npx playwright test --reporter=json --workers=2\` in the E2E test folder named in ${E2E_FILE} and
-records the run in the change's e2e-runs.json. Arguments after \`--\` go to Playwright (for example a test
-file or -g "<title>"). --state prints the current state id for "## No new run needed".
+records the run in the change's e2e-runs.json. Only the change's E2E test files run: the script selects the
+files of the folder that reference (@case / @scenario) a case or scenario of the change that needs E2E and
+passes each as an exact pattern of its path from the project root, /(?:^|\\/)<escaped path>$/
+(e2e/export.spec.ts: /(?:^|\\/)e2e\\/export\\.spec\\.ts$/), so a file with a similar name or in another
+folder does not run, before the arguments after \`--\`. Options after \`--\` (such as -g "<title>" or
+--headed) run within those files; a file or folder argument after \`--\` is run as given, with no file
+added. Without a file that references the change the script stops before Playwright starts. --state
+prints the current state id for "## No new run needed".
 
 Workers: Playwright runs with two workers. The environment variable ${WORKERS_ENV} replaces the number (a
 positive whole number or a percentage such as 50%); a --workers or -j argument after \`--\` wins over both.`;
@@ -78,12 +98,13 @@ if (record.start?.kind === 'developer') {
 
 // Checked before anything is started or created: an invalid value records no run.
 const workers = workersSetting();
+const files = namesFiles(passThrough) ? [] : changeFiles();
 
 // The JSON reporter writes to PLAYWRIGHT_JSON_OUTPUT_NAME when set, otherwise to stdout.
 const tmp = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-'));
 const reportFile = join(tmp, 'report.json');
 env.PLAYWRIGHT_JSON_OUTPUT_NAME = reportFile;
-const pwArgs = ['playwright', 'test', '--reporter=json', ...workerArgs(passThrough), ...passThrough];
+const pwArgs = ['playwright', 'test', '--reporter=json', ...workerArgs(passThrough), ...files, ...passThrough];
 console.log(`${NAME}: npx ${pwArgs.join(' ')}  (in ${folder}/)`);
 const started = performance.now();
 const res = spawnSync('npx', pwArgs, { cwd, env, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], maxBuffer: 512 * 1024 * 1024 });
@@ -133,6 +154,44 @@ if (unreferenced.length) console.log(`  ${unreferenced.length} test(s) carry no 
 if (run.retries !== 0) console.log(`  retries must be 0: set "retries: 0" in the Playwright config`);
 console.log(`${NAME}: run recorded in ${relative(root, file)}`);
 process.exit(code);
+
+/**
+ * The change's E2E test files, as exact patterns of their paths from the project root: the files that
+ * reference an item of the change that needs E2E. Ends the script when there is none.
+ */
+function changeFiles() {
+  const { items } = e2eItems(root, args.change, record, changeSchema(root, args.change));
+  const found = e2eTestFiles(root, folder, items).map((f) => exactPattern(f.file));
+  if (found.length) return found;
+  const reference = items.length
+    ? `"${refKeyword(items[0].kind)} ${items[0].capability} :: ${items[0].name}"`
+    : '"@case <capability-path> :: <case name>" or "@scenario <capability-path> :: <Scenario name>" of a case or scenario that needs E2E';
+  fail(
+    `no test in ${folder}/ references a case or scenario of the change that needs E2E: write the change's E2E tests in ${folder}/ with ${reference} above each test; Playwright was not started and no run is recorded`,
+  );
+}
+
+/**
+ * The exact pattern of a file for Playwright: `/(?:^|\/)<path>$/`, the path from the project root (the test
+ * folder, then the path in it) with forward slashes, regular-expression characters escaped and `/` as `\/`.
+ * Playwright reads a `/…/` argument as the regular expression itself (any other argument as an unanchored,
+ * case-insensitive one), tested on the absolute path: the pattern matches that file alone, neither
+ * `bulk-export.spec.ts` nor `orders/export.spec.ts` for `e2e/export.spec.ts`.
+ */
+function exactPattern(rel) {
+  const path = rel.replace(/\\/g, '/').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/\//g, '\\/');
+  return `/(?:^|\\/)${path}$/`;
+}
+
+/** True when the developer's arguments name a file or folder: a positional argument, not an option's value. */
+function namesFiles(developerArgs) {
+  for (let i = 0; i < developerArgs.length; i++) {
+    const a = developerArgs[i];
+    if (!a.startsWith('-')) return true;
+    if (VALUE_OPTIONS.has(a)) i++;
+  }
+  return false;
+}
 
 /** The worker number for Playwright: E2E_WORKERS when set, otherwise the default. Ends the script on an invalid value. */
 function workersSetting() {

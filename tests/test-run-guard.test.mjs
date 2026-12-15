@@ -71,11 +71,15 @@ describe('test-run-guard: the full suite inside a task-implementer subagent', ()
     blocked(r, /only its own test files/);
     assert.ok(r.stderr.includes('`make test FILE=<file>`'), r.stderr);
     assert.match(r.stderr, /openspec\/test-commands\.md/);
+    assert.match(r.stderr, /the full suite runs only when the developer asks for it, by the main agent/);
+    assert.doesNotMatch(r.stderr, /at the end of apply/);
   });
 
   // @scenario workflow/test-runs :: Fix subagent at the end of apply
-  test('a task-implementer fixing a full-suite failure is blocked the same way, in the foreground too', () => {
-    blocked(run(project(MAKE), 'make test', { agent: SUBAGENT }), /only its own test files/);
+  test('the task-implementer fixing a failing test of the end run is blocked the same way, in the foreground too', () => {
+    const r = run(project(MAKE), 'make test', { agent: SUBAGENT });
+    blocked(r, /only its own test files/);
+    assert.match(r.stderr, /the full suite runs only when the developer asks for it/);
   });
 
   // @scenario workflow/test-runs :: Another kind of subagent

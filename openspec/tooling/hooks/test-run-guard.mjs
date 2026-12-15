@@ -3,7 +3,8 @@
 // test-run-guard — PreToolUse hook (Bash). Holds the two test-run rules of openspec/protocols/testing.md where the
 // project's `openspec/test-commands.md` allows it, from the `Full suite` commands of that file alone:
 //   - inside a `task-implementer` subagent (the input's `agent_type`, docs/openspec-facts.md K19) the full suite is
-//     blocked: a task group or a fix runs only its own test files, the full suite runs at the end, by the main agent;
+//     blocked: a task group or a fix runs only its own test files; the full suite runs only when the developer asks
+//     for it, by the main agent;
 //   - anywhere else a long full suite (2 minutes or more, or no duration written) is blocked when it is not started
 //     with the Bash tool's background mode (`tool_input.run_in_background`, K20).
 // A part of the command line (split at `;`, `&&`, `||`, `|`, `&`, newlines) matches when its words, after leading
@@ -84,7 +85,7 @@ export function testRunReason(input, parsed) {
     const oneFile = run.oneFile ? `\`${run.oneFile}\`` : "the project's one-file command";
     return [
       `sdd-kit test-run-guard: ${where}, and a ${SUBAGENT} subagent does not run it.`,
-      `A task group, and every fix, runs only its own test files with ${oneFile}, or only the failed tests; the full suite runs once at the end of apply, by the main agent (openspec/protocols/testing.md).`,
+      `A task group, and every fix, runs only its own test files with ${oneFile}, or only the failed tests; the full suite runs only when the developer asks for it, by the main agent (openspec/protocols/testing.md).`,
     ].join('\n');
   }
   const long = run.minutes === null || run.minutes >= LONG_MINUTES;

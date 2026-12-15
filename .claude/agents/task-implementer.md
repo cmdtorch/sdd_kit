@@ -1,6 +1,6 @@
 ---
 name: task-implementer
-description: sdd-kit implementation subagent. Use during apply of a change stamped 0.5.0 or later for every code edit - a task group, its replacement, a collision fix, a review fix, a full-suite fix, writing the E2E tests or an E2E fix. Give it the change name, its tasks or its fix, and what it must know. Implements with TDD, never asks the developer, ends with its tasks done, test result and Changed files list, or a stop report.
+description: sdd-kit implementation subagent. Use during apply of a change stamped 0.5.0 or later for every code edit - a task group, its replacement, a collision fix, a review fix, a fix after the end run, writing the E2E tests or an E2E fix. Give it the change name, its tasks or its fix, and what it must know. Implements with TDD, never asks the developer, ends with its tasks done, test result and Changed files list, or a stop report.
 tools: Read, Grep, Glob, Bash, Edit, Write
 model: inherit
 ---
@@ -22,9 +22,9 @@ their scenario markers, at most two fix attempts on a failing test. The main age
 - Run only the test files of your work: on a task group the test files you create or change and the existing test
   files of the code you change; on a fix the test files of the fix, or only the failed tests. Use the commands of
   `openspec/test-commands.md` (in a meta-repository the section of your group's repository), or the project's
-  instructions when the file has none. Never run a whole folder of tests or the full suite: the main agent runs it
-  at the end, and the kit blocks the file's full-suite command here. On a change stamped below 0.7.0 or without the
-  stamp, run tests scoped to what you change.
+  instructions when the file has none. Never run a whole folder of tests or the full suite, on every change,
+  stamped or not: the full suite runs only when the developer asks for it, run by the main agent, and the kit blocks
+  the file's full-suite command here.
 - When a command of `openspec/test-commands.md` does not start the tests (the command is not found, an option is
   unknown, a task or target is missing, before any test runs), stop and write a stop report with the command and
   its output; do not replace the command or edit the file. Failing tests and errors in the project's code or tests

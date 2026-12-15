@@ -42,7 +42,7 @@ export function changeLine(root, name, schema) {
   if (next) parts.push(`next artifact: ${next}`);
   else {
     const { done, open } = taskCounts(readChangeFile(root, name, 'tasks.md') || '');
-    parts.push(open ? `apply: ${done}/${done + open} tasks done` : 'all tasks done — run the full test suite, then archive');
+    parts.push(open ? `apply: ${done}/${done + open} tasks done` : "all tasks done — run the change's own tests, then archive");
   }
   if (isClarifyFamily(schema)) {
     const content = readChangeFile(root, name, 'clarifications.md');

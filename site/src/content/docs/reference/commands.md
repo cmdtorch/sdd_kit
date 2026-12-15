@@ -10,7 +10,7 @@ description: The commands of daily work and the kit's tools.
 | `/openspec-new-change <name>` | start a change on `clarify` and its first question round |
 | `/openspec-new-change <name> --schema lean` | start a small, clear change |
 | `/sdd:clarify` | continue or add questions for the current stage |
-| `/openspec-apply-change` | implement with TDD, then the test review and the full suite |
+| `/openspec-apply-change` | implement with TDD, then the test review and the change's own tests |
 | `/openspec-archive-change <name>` | archive when everything is done |
 | `/sdd:e2e-prune [<archived-change>]` | prune the E2E tests of archived changes: keep the main path, delete what tests below the interface cover, after your consent |
 

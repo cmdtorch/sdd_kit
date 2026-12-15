@@ -5,6 +5,48 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## 0.11.0 — 2026-12-15
+
+Apply runs only the change's own tests. At the end of apply the kit used to run the project's full test suite; in a
+real meta-repository change that took about 7.5 of 11 hours, while the change's own tests took 11 minutes. The E2E
+stage also ran every test of the E2E folder, other changes' tests included.
+
+**Breaking (workflow):** apply no longer ends with the full suite. What you do differently:
+
+- **Nothing to wait for at the end of apply.** During and at the end of apply only the change's own test files run:
+  the ones it creates or changes and the existing test files of the code it changes, each with the one-file command
+  of `openspec/test-commands.md`, never a folder of tests or the full suite. After the last task group the agent
+  runs all of them once, with the quality checks; after a fix only the failing files run again.
+- **Ask for the full suite when you want it.** The agent runs it only on your explicit request and first says how
+  long it takes (the duration of the `Full suite:` line of `openspec/test-commands.md`, or that none is written).
+  Its absence never blocks apply or the archive. `Full suite` stays an optional line of the file. Your CI still runs
+  the full suite on the pull request, so keep it there.
+- **E2E runs only the change's E2E test files.** The stage runs once, after the change's own tests, and every run of
+  `e2e-run.mjs --change <name>` runs only the change's E2E test files, never the whole E2E folder, so other changes'
+  E2E tests do not run. The script selects them itself: the files of the `Tests:` folder that reference
+  (`@case` / `@scenario`) a case or scenario of the change that needs E2E, each passed to Playwright as an exact
+  pattern of its path from the project root (`e2e/export.spec.ts` becomes `/(?:^|\/)e2e\/export\.spec\.ts$/`), so
+  a file with a similar name such as `bulk-export.spec.ts` or of the same name in another folder such as
+  `e2e/orders/export.spec.ts` does not run, shown in its first output line. Options
+  after `--` (`-g "<title>"`, `--headed`, `--workers 4`) run within those files; files after `--` narrow a run
+  while failing tests are fixed and are run as given. A change without a test that references it gets an error
+  naming the folder and the reference to write, instead of a run. While tests are fixed only the failing ones
+  rerun, then one run of the change's E2E files.
+- **Changes in flight switch at the kit update.** The rule has no stamp gate: the exception for changes stamped
+  below 0.7.0 or without a stamp is gone, and an open change follows the new rule from the update on.
+- **The guard stays.** `test-run-guard` still blocks the `Full suite` command inside a `task-implementer` subagent
+  and a long full suite started in the foreground; its message now says that the full suite runs only on the
+  developer's request.
+- The `Subagent runs` line of the end run in `apply-report.md` and in the chat is `own tests`; a `full suite` line
+  appears only when you asked for one. In a meta-repository each repository's section of `apply-report.md` records
+  the commands of the change's own test files of that repository.
+- Updated texts: the protocols `testing.md`, `apply.md`, `subagents.md`, `metarepo.md` and `e2e.md`, the apply and
+  tasks instructions of the four schemas, `task-implementer`, the hints of `artifact-feedback`, `session-start` and
+  `check-apply-report`, the guides and the site.
+
+Upgrading from 0.10.0: team lead, in each project, `npx github:cmdtorch/sdd_kit#v0.11.0 update`, review the diff and
+commit it.
+
 ## 0.10.0 — 2026-12-11
 
 The Hub: clients answer clarifying questions on a website by one link, and the answers come back into

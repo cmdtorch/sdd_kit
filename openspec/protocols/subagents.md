@@ -4,7 +4,7 @@
 Applies to apply and verify of changes on the `clarify`, `clarify-ai-qa`, `clarify-qa` and `lean` schemas
 stamped with kit version 0.5.0 or later (`x-sdd-kit` in the change's `.openspec.yaml`; a pre-release such as
 `0.5.0-beta.1` counts as its base version). A change without the stamp, or stamped below 0.5.0, is implemented
-and verified as before: by the main agent alone, without implementation, full-suite or verify subagents.
+and verified as before: by the main agent alone, without implementation, fix or verify subagents.
 
 You are the main agent: you orchestrate and edit no project code or tests yourself. Hand every task group of
 `tasks.md` before the final group to a new subagent, one subagent per group, whatever the size of the change: a
@@ -97,7 +97,7 @@ Then judge each file of the subagent's group:
 - In the area of a group not started yet: accept the group, and tell that group's subagent, when you start it,
   which of its files were changed and by which group.
 
-On a change stamped 0.7.0 or later the tests of both groups are the own test files of each group
+On every change, stamped or not, the tests of both groups are the own test files of each group
 (`openspec/protocols/testing.md` §5), each run with the one-file command, with no folder or full-suite run. Example:
 group 3 changed a file in the area of the accepted group 2: run the own test files of group 2 and group 3 with the
 one-file command.
@@ -151,18 +151,24 @@ You run the final group yourself:
 
 1. Start the `test-reviewer` subagent (`openspec/protocols/review-tests.md`). Hand every blocker and major
    finding of one review to one new subagent together; edit no test or code file yourself.
-2. Run the project's full test suite and quality checks yourself (`openspec/protocols/testing.md` §6) and report
-   the commands and their result to the developer. When they pass, start no subagent. When a command fails, hand
-   the fix to one new subagent together with the failing output, then run the failed commands again yourself;
-   after the second failed fix attempt stop and show the developer the failures. Start the full suite in the
-   background when it is long (`openspec/protocols/testing.md` §5) and read its result when the run has ended. On
-   a change stamped 0.7.0 or later the fix subagent reruns only the failing tests, never the full suite; you run it
-   again.
-3. The E2E stage (`openspec/protocols/e2e.md`), when the change needs it: you write `e2e.md` and make the full
-   runs with `e2e-run.mjs`; writing the E2E tests goes to a new subagent. Hand the failing tests of one run to
-   one new subagent together: it fixes the application code or the test, reruns only its tests through
-   `e2e-run.mjs`, makes at most three fix attempts per test (`openspec/protocols/e2e.md` §8) and reports what
-   still fails. Afterwards make the full run yourself.
+2. Make one run of all the change's own test files and the quality checks yourself
+   (`openspec/protocols/testing.md` §6): the own test files of every group, each with the one-file command, plus
+   the project's quality checks (lint, types, build); no folder of tests and not the full suite. Report the
+   commands and their result to the developer. When they pass, start no subagent. When a command fails, hand the
+   fix to one new subagent together with the failing output; it reruns only the failing files, or only the failed
+   tests with the failed-only command. Then run the failed commands again yourself: only the failing files and the
+   failed quality checks, no second run of all the own test files. After the second failed fix attempt stop and
+   show the developer the failures. Start a run in the background when it is long
+   (`openspec/protocols/testing.md` §5) and read its result when the run has ended. Run the full suite only when
+   the developer explicitly asks for it, after you say how long it takes (`openspec/protocols/testing.md` §6); its
+   absence never blocks apply or the archive.
+3. The E2E stage (`openspec/protocols/e2e.md`), when the change needs it, once, after the run of step 2: you write
+   `e2e.md` and run the change's E2E test files with `e2e-run.mjs --change <change>`, which selects them itself,
+   never the whole E2E folder; writing the E2E tests goes to a new subagent. Hand the failing tests of one run to one
+   new subagent together: it fixes the application code or the test, reruns only its tests through `e2e-run.mjs`,
+   makes at most three fix attempts per test (`openspec/protocols/e2e.md` §8) and reports what still fails.
+   Afterwards make one run of the change's E2E test files yourself (`e2e-run.mjs --change <change>`, nothing after
+   `--`).
 4. Write `apply-report.md` (`openspec/protocols/apply.md` §7), then the consent list and the ready message.
 
 You write only the change's own files: `tasks.md` check marks, `apply-report.md`, `e2e.md`, `clarifications.md`.
@@ -172,7 +178,7 @@ subagent.
 ## 9. Subagents, models and the progress line
 
 **The subagent.** Every implementation subagent of apply (a task group, a replacement, a collision fix, a review
-fix, a full-suite fix, writing the E2E tests, an E2E fix) is a `task-implementer` subagent. Give it the change
+fix, a fix after the end run, writing the E2E tests, an E2E fix) is a `task-implementer` subagent. Give it the change
 name, its tasks or its fix, and what it must know (files changed by another group, the developer's answer). It
 starts no other subagent, asks the developer nothing, edits no planning artifact and no `tasks.md`, and ends
 with a stop report or its tasks done, its test result and its `Changed files:` list.
@@ -181,15 +187,17 @@ with a stop report or its tasks done, its test result and its `Changed files:` l
 subagents of task groups, their replacements and collision fixes. `inherit` means: pass no model, the subagent
 runs on the main chat's model. When it also prints a `warning:` line, repeat it in the chat (for example that
 `sonet` is unknown); those subagents then run on the main chat's model. Every other subagent, among them
-full-suite fixes, review fixes, E2E fixes and verify, runs on the main chat's model, whatever the setting.
+fixes after the end run, review fixes, E2E fixes and verify, runs on the main chat's model, whatever the setting.
 
-**Progress line.** After each subagent ends, and after your own full-suite run, write one line in the chat: the
-group number and name (for a subagent without a group `fix: <what>`, for your full-suite run `full suite`), the
-tasks done, the model it ran on, and whether its tests pass or which fail. Examples:
+**Progress line.** After each subagent ends, and after your own end run of the change's own tests, write one line
+in the chat: the group number and name (for a subagent without a group `fix: <what>`, for your end run
+`own tests`, for a full suite the developer asked for `full suite`), the tasks done, the model it ran on, and
+whether its tests pass or which fail. Examples:
 `2. Order API — 2.1–2.4 — sonnet — tests pass`;
 `3. Order screen — 3.1–3.3 — sonnet — 2 tests fail: shows total, hides empty cart`;
-`full suite — — opus — every test passes` (your own run, so the model is the main chat's model). The same line
-goes into `## Subagent runs` of `apply-report.md` (`openspec/protocols/apply.md` §7).
+`own tests — — opus — every test passes` (your own run, so the model is the main chat's model);
+`full suite — — opus — every test passes`, only for a full suite the developer asked for. The same line goes
+into `## Subagent runs` of `apply-report.md` (`openspec/protocols/apply.md` §7).
 
 ## 10. Verify
 

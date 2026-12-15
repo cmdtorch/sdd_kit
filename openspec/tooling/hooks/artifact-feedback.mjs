@@ -93,7 +93,7 @@ export function handTasksNote(root, change) {
 export function tasksDoneNote(root, change) {
   const { done, open } = taskCounts(readChangeFile(root, change, 'tasks.md') || '');
   if (!done || open) return null;
-  const note = `sdd-kit: all tasks of "${change}" are checked. Before you report it done: run the project's full test suite and quality checks and fix what fails, make sure the test review is done, then run the archive checks: node openspec/tooling/checks/check-traceability.mjs --change ${change} --markers (openspec/protocols/testing.md §6); then the E2E stage when the change needs it (openspec/protocols/e2e.md).`;
+  const note = `sdd-kit: all tasks of "${change}" are checked. Before you report it done: run the change's own test files, each with the one-file command, and the quality checks and fix what fails, make sure the test review is done, then run the archive checks: node openspec/tooling/checks/check-traceability.mjs --change ${change} --markers (openspec/protocols/testing.md §6); then the E2E stage when the change needs it (openspec/protocols/e2e.md).`;
   if (!isStamped(root, change)) return note;
   return `${note} Then write apply-report.md, ask the consent list once and give the ready message (openspec/protocols/apply.md §7–9); do not archive the change yourself.`;
 }

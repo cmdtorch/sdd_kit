@@ -700,6 +700,9 @@ describe('the implementation report has a section per repository', () => {
     const r = archive(root);
     assert.equal(r.code, 2);
     assert.match(r.err, /check-apply-report: .*apply-report\.md: section "## Repository: frontend" is missing: a task group names `frontend`/);
+    const hint = checkApplyReport({ root, change: CHANGE }).findings.find((f) => /is missing/.test(f.message)).hint;
+    assert.match(hint, /run the change's own test files and the quality checks of frontend with its own commands and write "Command:" and "Result:" lines under "## Repository: frontend"/);
+    assert.doesNotMatch(hint, /full suite/);
     assert.doesNotMatch(r.err, /Repository: backend/);
   });
 
@@ -708,6 +711,9 @@ describe('the implementation report has a section per repository', () => {
     const root = metarepo();
     writeChange(root, BOTH, { report: reportWith([['backend', OK_LINES], ['frontend', []]]) });
     assert.deepEqual(reportErrors(root), ['the section for `frontend` names no command (no "Command:" line)', 'the section for `frontend` has no result (no "Result:" line)']);
+    const hint = checkApplyReport({ root, change: CHANGE }).findings.find((f) => /names no command/.test(f.message)).hint;
+    assert.match(hint, /write the commands you ran in that repository for the change's own test files and the quality checks, or "Command: none" when it has no tests/);
+    assert.doesNotMatch(hint, /full-suite/);
     writeChange(root, BOTH, { report: reportWith([['backend', OK_LINES], ['frontend', ['Result: 18 passed']]]) });
     assert.deepEqual(reportErrors(root), ['the section for `frontend` names no command (no "Command:" line)']);
   });
@@ -948,7 +954,7 @@ describe('root changes keep their gates in a meta-repository', () => {
   test('an open task blocks the archive of a covered meta-repository change and is named', () => {
     const root = ready();
     assert.equal(archive(root).code, 0, 'the covered change archives');
-    write(root, `${C_ORDERS}/tasks.md`, '# Tasks\n\n## 1. [backend] Orders in backend\n\n- [x] 1.1 Write the tests and the code\n- [ ] 1.2 Add the order filter\n\n## 2. Final checks\n\n- [x] 2.1 Run the full suite\n');
+    write(root, `${C_ORDERS}/tasks.md`, '# Tasks\n\n## 1. [backend] Orders in backend\n\n- [x] 1.1 Write the tests and the code\n- [ ] 1.2 Add the order filter\n\n## 2. Final checks\n\n- [x] 2.1 Run the change\'s own tests\n');
     const r = archive(root);
     assert.equal(r.code, 2, 'the archive is blocked');
     assert.match(r.err, /1 task\(s\) in tasks\.md are not done: 1\.2 Add the order filter/);
@@ -1495,6 +1501,16 @@ describe('the meta-repository protocol', () => {
     assert.match(text, /ask the E2E question only when the change touches the web interface/i);
     assert.match(text, /in the Main round on the clarify family and before the first task on `lean`/);
     assert.match(text, /`Mode: skipped`[^.]*does not touch the web interface/);
+  });
+
+  // @scenario metarepo/apply :: Report with a section per repository
+  test("at the end each repository runs the change's own test files and quality checks, not its full suite", () => {
+    const text = protocol();
+    assert.match(text, /## 5\. The change's own tests per repository and the report/);
+    assert.match(text, /run the change's own test files of every repository a task group names, each with that repository's own commands, and its quality checks; never its full suite, unless the developer asks for it/);
+    assert.match(text, /Its `Command:` lines name the commands you ran/);
+    assert.doesNotMatch(text, /The full suite per repository/);
+    assert.doesNotMatch(text, /run the full suite and the quality checks in every repository/);
   });
 
   test('the protocol states the rules the checks enforce', () => {

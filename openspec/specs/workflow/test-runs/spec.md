@@ -1,12 +1,12 @@
 # workflow/test-runs Specification
 
 ## Purpose
-Defines how tests are run during apply so that time is saved without cutting any test: a task group runs only its own test files, every wider run happens once at the end, and a long run never ends at the tool time limit without a result.
+Defines how tests are run during apply so that apply runs only what the change touched: a task group runs only its own test files, the change's own test files run once more at the end, the full suite runs only at the developer's request, and a long run never ends at the tool time limit without a result.
 
 ## Requirements
 
 ### Requirement: A task group runs only its own test files
-On a change stamped with kit version 0.7.0 or later, a subagent that does a task group SHALL run only the group's own test files: the test files it creates or changes and the existing test files of the code it changes. It SHALL NOT run a whole folder of tests or the full suite. It runs them with the one-file command of `openspec/test-commands.md`, or with the project's instructions when the file has none.
+On every change, stamped or not, a subagent that does a task group SHALL run only the group's own test files: the test files it creates or changes and the existing test files of the code it changes. It SHALL NOT run a whole folder of tests or the full suite. It runs them with the one-file command of `openspec/test-commands.md`, or with the project's instructions when the file has none.
 
 #### Scenario: Group runs its two test files
 - **GIVEN** a group that changes `api/orders.py` and writes `api/tests/test_orders.py`, in a project whose folder `api/tests/` holds 40 test files
@@ -18,46 +18,30 @@ On a change stamped with kit version 0.7.0 or later, a subagent that does a task
 - **WHEN** a test of the group's own file fails and the subagent has fixed the code
 - **THEN** it reruns that test file, or only the failed tests with the failed-only command, and no wider run
 
+#### Scenario: Change stamped by an older kit
+- **GIVEN** the installed kit and a change stamped `x-sdd-kit: 0.6.0` or without the stamp
+- **WHEN** `openspec/protocols/testing.md` is read for its test runs
+- **THEN** the rule about a group's own test files names no kit version, and no section keeps an earlier rule for older changes
+
 ### Requirement: Fix subagents run only the test files of their work
-Every other `task-implementer` subagent of apply (a replacement, a collision fix, a review fix, a full-suite fix) SHALL run only the test files of its work, with the one-file or the failed-only command, and no folder or full-suite run. The subagents of the E2E stage keep running the E2E tests through the kit's E2E script.
+Every other `task-implementer` subagent of apply (a replacement, a collision fix, a review fix, a fix after the end run) SHALL run only the test files of its work, with the one-file or the failed-only command, and no folder or full-suite run. The subagents of the E2E stage keep running the E2E tests through the kit's E2E script.
 
 #### Scenario: Review fix
 - **WHEN** a subagent strengthens the assertions of `api/tests/test_orders.py` after the test review
 - **THEN** it runs `api/tests/test_orders.py` with the one-file command and no wider run
 
-### Requirement: Wider runs happen at the end, by the main agent
-The tests outside the groups' own files (the rest of a folder, the whole suite) SHALL run only in the full-suite run of the main agent at the end of apply. The set of tests SHALL NOT shrink: the full suite at the end covers every test of the project. When it fails, the fix subagent reruns only the failing tests, and the main agent runs the failed commands again itself.
-
-#### Scenario: Neighbouring test broken by a group
-- **GIVEN** group 2 breaks a test in `api/tests/test_invoices.py`, a file that is not its own
-- **WHEN** apply reaches the end
-- **THEN** the main agent's full-suite run reports the failing test, and one fix subagent gets it with the failing output
-
-#### Scenario: Fix subagent reruns only the failing tests
-- **WHEN** the fix subagent has changed the code for the failing test in `api/tests/test_invoices.py`
-- **THEN** it reruns that test file or the failed tests only
-- **AND** the full suite is run again by the main agent, not by the subagent
-
-#### Scenario: No test is left out
-- **WHEN** apply of a change ends without a stop
-- **THEN** the full suite has run at least once, and its last run covered every test of the project and passed
-
-#### Scenario: Tests of two groups after a collision
-- **GIVEN** the changed-files check finds that group 3 changed a file in the area of the accepted group 2
-- **WHEN** the main agent runs the tests of both groups
-- **THEN** it runs the own test files of group 2 and group 3 with the one-file command and no folder or full-suite run
-
 ### Requirement: The kit blocks the full suite inside an implementation subagent
-When `openspec/test-commands.md` names a full-suite command, the kit SHALL block it when a `task-implementer` subagent runs it, with a message naming the rule and the one-file command, whatever the stamp of the change. The main agent is not blocked. Without a `Full suite` item nothing is blocked.
+When `openspec/test-commands.md` names a full-suite command, the kit SHALL block it when a `task-implementer` subagent runs it, with a message naming the rule and the one-file command and saying that the full suite runs only at the developer's request, by the main agent, whatever the stamp of the change. The main agent is not blocked. Without a `Full suite` item nothing is blocked.
 
 #### Scenario: Subagent runs the full suite
 - **GIVEN** a file with ``Full suite: `make test` `` and ``One file: `make test FILE=<file>` ``
 - **WHEN** an implementation subagent runs `make test`
 - **THEN** the command is blocked and the message says that a group runs only its own test files with `make test FILE=<file>`
+- **AND** the message says that the full suite runs only when the developer asks for it
 
 #### Scenario: Fix subagent at the end of apply
 - **GIVEN** the same file
-- **WHEN** the `task-implementer` subagent that fixes a full-suite failure runs `make test`
+- **WHEN** the `task-implementer` subagent that fixes a failing test of the end run runs `make test`
 - **THEN** the command is blocked
 
 #### Scenario: Another kind of subagent
@@ -124,7 +108,7 @@ A test run is long when its command's expected duration in `openspec/test-comman
 
 #### Scenario: Full suite of 12 minutes
 - **GIVEN** a file with ``Full suite: `make test` — 12 min``
-- **WHEN** the main agent runs the full suite at the end of apply
+- **WHEN** the main agent runs the full suite because the developer asked for it
 - **THEN** it starts `make test` in the background and reads the result when the run has ended
 
 #### Scenario: Short one-file run stays in the foreground
@@ -178,10 +162,48 @@ The kit's code, protocols and subagent definitions SHALL NOT contain the test co
 - **WHEN** an implementation subagent runs the full-suite command of its project
 - **THEN** it is blocked in both, by the same rule, from the value in each project's file
 
-### Requirement: Changes started under earlier rules keep their test runs
-A change without the kit version stamp, or stamped below 0.7.0, SHALL keep the earlier rule for its test runs: tests scoped to what is being changed, as its protocol says.
+### Requirement: The change's own tests run once at the end
+After the last task group the main agent SHALL make one run of all the change's own test files (those of every group), each with the one-file command, plus the project's quality checks, and no folder or full-suite run. Failing files SHALL go to one fix subagent; afterwards only the failing files run again. The E2E stage follows this run.
 
-#### Scenario: Protocol limits the new rule to new changes
+#### Scenario: End run of the change's own test files
+- **GIVEN** group 1 wrote `api/tests/test_orders.py` and group 2 wrote `web/src/orders.test.ts` and changed `web/src/cart.ts`, whose existing test file is `web/src/cart.test.ts`
+- **WHEN** apply reaches the end
+- **THEN** the main agent runs these three files, each with the one-file command, and the quality checks
+- **AND** it runs no folder of tests and not the full suite
+
+#### Scenario: Only the failing files run again
+- **GIVEN** the end run reports a failing test in `web/src/cart.test.ts` only
+- **WHEN** the fix subagent has changed the code
+- **THEN** the subagent reruns `web/src/cart.test.ts` only, and the main agent then runs `web/src/cart.test.ts` again, not the other own files
+
+#### Scenario: Tests of two groups after a collision
+- **GIVEN** the changed-files check finds that group 3 changed a file in the area of the accepted group 2
+- **WHEN** the main agent runs the tests of both groups
+- **THEN** it runs the own test files of group 2 and group 3 with the one-file command and no folder or full-suite run
+
+#### Scenario: E2E only after the end run
 - **GIVEN** the installed kit
-- **WHEN** `openspec/protocols/testing.md` is read
-- **THEN** it says that the rule about a group's own test files applies to changes stamped 0.7.0 or later
+- **WHEN** `openspec/protocols/apply.md` and `openspec/protocols/e2e.md` are read
+- **THEN** they say that the E2E stage starts after the run of the change's own test files and the quality checks, once, and not after each task
+
+### Requirement: The full suite runs only at the developer's request
+The full suite SHALL run only when the developer explicitly asks for it. Before starting it the main agent SHALL say how long it takes: the duration written in `openspec/test-commands.md`, or that no duration is written. Its absence SHALL NOT block apply or the archive.
+
+#### Scenario: Developer asks for the full suite
+- **GIVEN** a file with ``Full suite: `make test` — 12 min``
+- **WHEN** the developer asks the agent to run the full suite
+- **THEN** the agent says that it takes about 12 minutes before it starts `make test`
+
+#### Scenario: Full suite on request without a duration
+- **GIVEN** a file with ``Full suite: `make test` `` and no duration
+- **WHEN** the developer asks the agent to run the full suite
+- **THEN** the agent says that no duration is written before it starts `make test`
+
+#### Scenario: Apply ends without the full suite
+- **WHEN** apply of a change ends without a stop and the developer did not ask for the full suite
+- **THEN** no full-suite run happened, and the agent tells the developer that the change is ready to archive
+
+#### Scenario: Archive needs no full-suite result
+- **GIVEN** a change whose every task is done, with its test review and `apply-report.md`, and no full-suite run recorded anywhere
+- **WHEN** the change is archived
+- **THEN** the archive is not blocked for a missing full-suite run

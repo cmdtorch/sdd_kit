@@ -12,4 +12,4 @@
 ## 3. Integration
 
 - [x] 3.1 Run the test-reviewer subagent and fix blocker/major findings
-- [x] 3.2 Run the full suite and the quality checks and verify they pass
+- [x] 3.2 Run the change's own test files and the quality checks and verify they pass
