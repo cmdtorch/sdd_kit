@@ -301,6 +301,19 @@ describe('archive gate under the new rules', () => {
     assert.equal(r.code, 0, r.stderr);
   });
 
+  // @scenario workflow/test-runs :: Archive needs no full-suite result
+  test('a done change with its test review and apply-report.md and no full-suite run recorded anywhere passes the archive gate', () => {
+    const { root, change, C } = project();
+    writeFileSync(join(root, C, 'apply-report.md'), `${REPORT_EMPTY}\n## Subagent runs\n\n- 1 Export — 1.1–1.3 — opus — every test passes\n- own tests — — opus — every test passes\n`);
+    const files = spawnSync('grep', ['-rliE', 'full[ -](test )?suite', join(root, C)], { encoding: 'utf8' });
+    assert.equal(files.stdout, '', 'the change records no full-suite run');
+    assert.match(readFileSync(join(root, C, 'tasks.md'), 'utf8'), /Run the change's own test files and the quality checks/);
+    assert.doesNotMatch(readFileSync(join(root, C, 'tasks.md'), 'utf8'), /- \[ \]/);
+    const r = archive(root, change);
+    assert.equal(r.code, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /full[ -]suite/i);
+  });
+
   // @scenario workflow/manual-checks :: Unverified case with consent
   test('an automated case without a test counts as covered when it is agreed under "Not verified automatically"', () => {
     const { root, change, C } = readyAiQa();

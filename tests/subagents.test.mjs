@@ -82,18 +82,21 @@ describe('older and unstamped changes keep the single-agent apply and verify (ki
   const SCHEMAS = ['clarify', 'clarify-ai-qa', 'clarify-qa', 'lean'];
   const applyInstruction = (schema) =>
     flat(parseYaml(readFileSync(join(REPO, 'kit', 'openspec', 'schemas', schema, 'schema.yaml'), 'utf8')).value.apply.instruction);
-  const OLDER = /A change without the stamp, or stamped below 0\.5\.0, is implemented and verified as before: by the main agent alone, without implementation, full-suite or verify subagents/;
+  const OLDER = /A change without the stamp, or stamped below 0\.5\.0, is implemented and verified as before: by the main agent alone, without implementation, fix or verify subagents/;
+  const NOT_OLDER = /full-suite or verify subagents/;
 
   // @scenario workflow/subagent-apply :: Change stamped by an older kit
   test('a change stamped below 0.5.0 is implemented by the main agent alone; a pre-release counts as its base version', () => {
     assert.match(intro, /stamped with kit version 0\.5\.0 or later \(`x-sdd-kit` in the change's `\.openspec\.yaml`; a pre-release such as `0\.5\.0-beta\.1` counts as its base version\)/);
     assert.match(intro, OLDER);
+    assert.doesNotMatch(intro, NOT_OLDER);
     for (const schema of SCHEMAS) assert.match(applyInstruction(schema), /On older or unstamped changes you implement and verify yourself, as before/, schema);
   });
 
   // @scenario workflow/subagent-apply :: Change without a stamp
   test('a change without an x-sdd-kit stamp is implemented by the main agent alone', () => {
     assert.match(intro, OLDER);
+    assert.doesNotMatch(intro, NOT_OLDER);
     for (const schema of SCHEMAS) {
       const a = applyInstruction(schema);
       assert.match(a, /on a change stamped 0\.5\.0 or later \(`x-sdd-kit` in its `\.openspec\.yaml`\) follow `openspec\/protocols\/subagents\.md`/, schema);

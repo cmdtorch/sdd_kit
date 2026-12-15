@@ -1,8 +1,9 @@
-// Text tests for the run rules of apply (change project-test-commands, design D-5, D-8): a task group and every fix
-// subagent run only the test files of their work, wider runs happen once at the end by the main agent, a long run
-// goes into the background, a command of `openspec/test-commands.md` that does not work is a stop, and a missing
-// file or command never blocks the work. These tests read the kit texts (testing.md, apply.md, subagents.md,
-// metarepo.md and the `task-implementer` definition) and check that each rule is stated where the agent reads it.
+// Text tests for the run rules of apply (changes project-test-commands, design D-5, D-8, and own-tests-only): on every
+// change a task group and every fix subagent run only the test files of their work, the end of apply makes one run of
+// the change's own test files, the full suite runs only at the developer's request, a long run goes into the
+// background, a command of `openspec/test-commands.md` that does not work is a stop, and a missing file or command
+// never blocks the work. These tests read the kit texts (testing.md, apply.md, subagents.md, metarepo.md and the
+// `task-implementer` definition) and check that each rule is stated where the agent reads it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -28,13 +29,21 @@ const section = (name, n) => {
   }
   return flat(body.join('\n'));
 };
+/** The bullet of testing.md §5 that starts with the given bold title, up to the next bullet. */
+const bullet = (title) => {
+  const s = section('testing.md', 5);
+  const at = s.indexOf(`- ${title}`);
+  assert.ok(at >= 0, `bullet "${title}" not found in testing.md §5`);
+  const next = s.indexOf(' - ', at + 2);
+  return next < 0 ? s.slice(at) : s.slice(at, next);
+};
 const implementer = () => flat(kit('claude', 'agents', 'task-implementer.md'));
 
 describe('a task group runs only its own test files', () => {
   // @scenario workflow/test-runs :: Group runs its two test files
   test('a group runs its own test files with the one-file command, never a folder or the full suite', () => {
     const s = section('testing.md', 5);
-    assert.match(s, /On a change stamped 0\.7\.0 or later a task group runs only its own test files: the test files it creates or changes and the existing test files of the code it changes, each with the one-file command of `openspec\/test-commands\.md` \(§8\), or with the project's instructions when the file has none/);
+    assert.match(s, /Own test files only, on every change\. On every change, stamped or not, and for unit, integration and E2E tests, a task group runs only its own test files: the test files it creates or changes and the existing test files of the code it changes, each with the one-file command of `openspec\/test-commands\.md` \(§8\), or with the project's instructions when the file has none/);
     assert.match(s, /It never runs a whole folder of tests or the full suite/);
     assert.match(s, /a group that changes `api\/orders\.py` and writes `api\/tests\/test_orders\.py`, in a folder `api\/tests\/` of 40 test files, runs `api\/tests\/test_orders\.py` and the existing test file of `api\/orders\.py`, each with the one-file command, and neither the folder `api\/tests\/` nor the full suite/);
     assert.match(implementer(), /Run only the test files of your work: on a task group the test files you create or change and the existing test files of the code you change/);
@@ -43,58 +52,108 @@ describe('a task group runs only its own test files', () => {
 
   // @scenario workflow/test-runs :: Fix after a failing own test
   test('after a fix of an own test the group reruns that file or only the failed tests, no wider run', () => {
-    assert.match(section('testing.md', 5), /After a fix for a failing own test, rerun that test file, or only the failed tests with the failed-only command, and no wider run/);
+    assert.match(bullet('Own test files only'), /After a fix for a failing own test, rerun that test file, or only the failed tests with the failed-only command, and no wider run/);
+  });
+
+  // @scenario workflow/test-runs :: Change stamped by an older kit
+  test('the own-test-files rule names no kit version and no earlier rule is kept for older changes', () => {
+    // the own-test-files bullets name no kit version and no version wording at all
+    for (const title of ['Own test files only', 'Fix subagents too', 'Collisions', 'No wider run']) {
+      const b = bullet(title);
+      assert.doesNotMatch(b, /\d+\.\d+(\.\d+)?/, `"${title}" names a version`);
+      assert.doesNotMatch(b, /stamped (below|before|0\.|\d)|\bbelow\b|older kit|older change|without the stamp|unstamped/i, `"${title}" has version wording`);
+    }
+    // no bullet or paragraph of §5 and §6 keeps an earlier rule for older or unstamped changes
+    for (const n of [5, 6]) {
+      const s = section('testing.md', n);
+      assert.doesNotMatch(s, /Earlier changes|earlier rule|older changes|older kit/i, `§${n} keeps an earlier rule`);
+      assert.doesNotMatch(s, /stamped (below|before)|without the stamp/i, `§${n} has an exception for older or unstamped changes`);
+      // the only kit versions named are the 0.5.0 subagent gate
+      for (const v of s.match(/\d+\.\d+\.\d+/g) ?? []) assert.equal(v, '0.5.0', `§${n} names the version ${v}`);
+    }
+    const t = flat(protocol('testing.md'));
+    assert.doesNotMatch(t, /Earlier changes/);
+    assert.doesNotMatch(t, /keeps the earlier rule/);
   });
 });
 
-describe('fix subagents and wider runs', () => {
+describe('fix subagents and the end run of the change\'s own tests', () => {
   // @scenario workflow/test-runs :: Review fix
   test('every fix subagent runs only the test files of its work; a review fix runs its one file', () => {
-    const s = section('testing.md', 5);
-    assert.match(s, /every other implementation subagent of apply \(a replacement, a collision fix, a review fix, a full-suite fix\) runs only the test files of its work, with the one-file or the failed-only command, and no folder or full-suite run/);
+    const s = bullet('Fix subagents too');
+    assert.match(s, /Every other implementation subagent of apply \(a replacement, a collision fix, a review fix, a fix after the end run\) runs only the test files of its work, with the one-file or the failed-only command, and no folder or full-suite run/);
     assert.match(s, /a subagent that strengthens the assertions of `api\/tests\/test_orders\.py` after the test review runs `api\/tests\/test_orders\.py` with the one-file command and no wider run/);
     assert.match(s, /The subagents of the E2E stage keep running the E2E tests through `e2e-run\.mjs`/);
     assert.match(implementer(), /on a fix the test files of the fix, or only the failed tests/);
   });
 
-  // @scenario workflow/test-runs :: Neighbouring test broken by a group
-  test('a neighbouring test broken by a group is found by the main agent\'s full suite and goes to one fix subagent', () => {
-    assert.match(section('testing.md', 5), /The tests outside the groups' own files \(the rest of a folder, the whole suite\) run only in the main agent's full-suite run at the end of apply \(§6\)/);
-    assert.match(section('testing.md', 6), /Example: group 2 breaks a test in `api\/tests\/test_invoices\.py`, a file that is not its own: your full-suite run reports the failing test, and one fix subagent gets it with the failing output/);
+  // @scenario workflow/test-runs :: End run of the change's own test files
+  test('after the last group the main agent runs every own test file of the change once, plus the quality checks', () => {
+    const s = section('testing.md', 6);
+    assert.match(s, /The end run of the change's own tests\. After the last task group make one run of all the change's own test files, the own test files of every group \(§5\), each with the one-file command, plus the project's quality checks \(lint, types, build\)\. Run no folder of tests and not the full suite/);
+    assert.match(s, /Example: group 1 wrote `api\/tests\/test_orders\.py`, and group 2 wrote `web\/src\/orders\.test\.ts` and changed `web\/src\/cart\.ts`, whose existing test file is `web\/src\/cart\.test\.ts`: run these three files, each with the one-file command, and the quality checks/);
+    assert.match(s, /Report the commands and their result to the developer/);
+    assert.match(bullet('No wider run'), /No wider run\. Tests outside the change's own test files \(the rest of a folder, the full suite\) do not run during apply: the end of apply makes one run of the change's own test files, and the full suite runs only when the developer asks for it \(§6\)/);
   });
 
-  // @scenario workflow/test-runs :: Fix subagent reruns only the failing tests
-  test('the full-suite fix subagent reruns only the failing tests; the main agent runs the full suite again', () => {
-    assert.match(section('testing.md', 6), /the fix subagent reruns only the failing tests \(that test file or the failed-only command\), never the full suite, and you run the failed commands again yourself/);
-    assert.match(section('subagents.md', 8), /On a change stamped 0\.7\.0 or later the fix subagent reruns only the failing tests, never the full suite/);
-    assert.match(implementer(), /the main agent runs it at the end/);
-  });
-
-  // @scenario workflow/test-runs :: No test is left out
-  test('apply ends without a stop only after a last full-suite run that covered every test and passed', () => {
-    assert.match(section('testing.md', 5), /No test is left out: the full suite at the end covers every test of the project/);
-    assert.match(section('testing.md', 6), /Apply ends without a stop only when the full suite has run at least once and its last run covered every test of the project and passed/);
+  // @scenario workflow/test-runs :: Only the failing files run again
+  test('after a failing end run only the failing files run again, in the fix subagent and then in the main agent', () => {
+    const s = section('testing.md', 6);
+    assert.match(s, /When a test fails, the failing files go to one fix subagent with the failing output \(§7\); it reruns only those files, or only the failed tests with the failed-only command\. Afterwards run again yourself only the failing files and the failed quality checks, not the other own files: no second run of all of them/);
+    assert.match(s, /Example: the end run reports a failing test in `web\/src\/cart\.test\.ts` only: the fix subagent reruns `web\/src\/cart\.test\.ts`, and then you run `web\/src\/cart\.test\.ts` again, not the other own files/);
   });
 
   // @scenario workflow/test-runs :: Tests of two groups after a collision
   test('after a collision the main agent runs the own test files of both groups with the one-file command', () => {
-    const s = section('subagents.md', 5);
-    assert.match(s, /On a change stamped 0\.7\.0 or later the tests of both groups are the own test files of each group \(`openspec\/protocols\/testing\.md` §5\), each run with the one-file command, with no folder or full-suite run/);
+    const s = bullet('Collisions');
+    assert.match(s, /Collisions\. When the changed-files check finds a collision \(`openspec\/protocols\/subagents\.md` §5\), the tests of both groups are the own test files of each group, each run with the one-file command, with no folder or full-suite run/);
     assert.match(s, /Example: group 3 changed a file in the area of the accepted group 2: run the own test files of group 2 and group 3 with the one-file command/);
+  });
+
+  // @scenario workflow/subagent-apply :: Testing protocol agrees
+  test('testing.md §6 says the main agent runs the change\'s own test files and the fixes run in subagents', () => {
+    assert.match(section('testing.md', 6), /On a change stamped 0\.5\.0 or later the main agent runs the change's own test files itself and the fixes run in subagents \(`openspec\/protocols\/subagents\.md` §8\)/);
+    // apply.md, where apply starts, agrees
+    assert.match(section('apply.md', 1), /every fix and verify run in subagents, and you run the change's own test files at the end yourself/);
+  });
+});
+
+describe('the full suite runs only at the developer\'s request', () => {
+  // @scenario workflow/test-runs :: Developer asks for the full suite
+  test('before a requested full suite the agent says how long it takes from the commands file', () => {
+    const s = section('testing.md', 6);
+    assert.match(s, /The full suite only on request\. Run the project's full suite only when the developer explicitly asks for it\. Before you start it, say how long it takes: the duration of the `Full suite:` line of `openspec\/test-commands\.md`, or that no duration is written/);
+    assert.match(s, /Example: with ``Full suite: `make test` — 12 min`` say that it takes about 12 minutes, then start `make test`/);
+  });
+
+  // @scenario workflow/test-runs :: Full suite on request without a duration
+  test('a requested full suite without a duration: the agent says that no duration is written', () => {
+    assert.match(section('testing.md', 6), /with ``Full suite: `make test` `` and no duration say that no duration is written, then start `make test`/);
+  });
+
+  // @scenario workflow/test-runs :: Apply ends without the full suite
+  test('apply ends without the full suite when the developer did not ask, and the change is ready to archive', () => {
+    const s = section('testing.md', 6);
+    assert.match(s, /Its absence never blocks apply or the archive: when the developer did not ask for it, apply ends without a full-suite run and you tell the developer that the change is ready to archive/);
+    assert.doesNotMatch(s, /Apply ends without a stop only when the full suite has run/);
+    assert.doesNotMatch(s, /covered every test of the project/);
+    // the levels table: the full suite runs only on request
+    assert.match(section('testing.md', 1), /\| full suite \| the whole test suite of the project \| only when the developer explicitly asks for it \(§6\), and in the project's CI \|/);
+    assert.doesNotMatch(section('testing.md', 1), /once at the end of apply/);
   });
 });
 
 describe('a long run goes into the background', () => {
-  const longRuns = () => section('testing.md', 5);
+  const longRuns = () => bullet('Long runs in the background');
 
   // @scenario workflow/test-runs :: Full suite of 12 minutes
-  test('a full suite of 12 minutes starts in the background and its result is read when it has ended', () => {
+  test('a full suite of 12 minutes the developer asked for starts in the background and its result is read when it has ended', () => {
     const s = longRuns();
     assert.match(s, /A test run is long when its command's duration in `openspec\/test-commands\.md` is 2 minutes or more, or when it is wider than single test files \(the failed-only command, the full suite\) and no duration is written/);
     assert.match(s, /Start a long run with the Bash tool's background mode, end your step and read the result when the notice that it ended arrives/);
     assert.match(s, /Never start it as a foreground command, and never wait for it with repeated sleep-and-check commands/);
-    assert.match(s, /a full suite written as `— 12 min` starts in the background, and its result is read when the run has ended/);
-    assert.match(section('subagents.md', 8), /Start the full suite in the background when it is long \(`openspec\/protocols\/testing\.md` §5\) and read its result when the run has ended/);
+    assert.match(s, /a full suite the developer asked for, written as `— 12 min`, starts in the background, and its result is read when the run has ended/);
+    assert.match(section('testing.md', 6), /Start it in the background when it is long \(§5\)/);
   });
 
   // @scenario workflow/test-runs :: Short one-file run stays in the foreground
@@ -111,16 +170,6 @@ describe('a long run goes into the background', () => {
   // @scenario workflow/test-runs :: One-file run of 3 minutes
   test('a one-file run of 3 minutes starts in the background', () => {
     assert.match(longRuns(), /a one-file command written as `— 3 min` starts in the background/);
-  });
-});
-
-describe('changes started under earlier rules', () => {
-  // @scenario workflow/test-runs :: Protocol limits the new rule to new changes
-  test('testing.md limits the own-test-files rule to changes stamped 0.7.0 or later and keeps the earlier rule', () => {
-    const s = section('testing.md', 5);
-    assert.match(s, /On a change stamped 0\.7\.0 or later a task group runs only its own test files/);
-    assert.match(s, /A change stamped below 0\.7\.0 or without the stamp keeps the earlier rule: run tests scoped to what you are changing; the full suite runs at the end/);
-    assert.match(implementer(), /On a change stamped below 0\.7\.0 or without the stamp, run tests scoped to what you change/);
   });
 });
 

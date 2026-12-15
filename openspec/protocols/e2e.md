@@ -196,11 +196,17 @@ On a change stamped 0.5.0 or later the E2E tests are written by a `task-implemen
 Run them **only** through the kit's script:
 
 ```
-node openspec/tooling/bin/e2e-run.mjs --change <change>                      # every test
-node openspec/tooling/bin/e2e-run.mjs --change <change> -- export.spec.ts    # one file
+node openspec/tooling/bin/e2e-run.mjs --change <change> -- export.spec.ts    # the change's test files
 node openspec/tooling/bin/e2e-run.mjs --change <change> -- -g "two sales"    # by title
 ```
 
+- **Only the change's E2E test files.** Every run passes the change's E2E test files after `--`: the files of the
+  `Tests:` folder that hold a test referencing a case or scenario of the change (an `@case` of its `e2e` cases or an
+  `@scenario` of its listed scenarios), or a title of one of their tests while they are fixed (§8). Never run the
+  whole E2E test folder, so the tests of other changes do not run. For example, in the folder `e2e/`,
+  `export.spec.ts` holds tests that reference the change's scenarios and `login.spec.ts` only tests of an archived
+  change: run `export.spec.ts`; `login.spec.ts` is not run. The archive check judges each case or scenario by the
+  latest recorded run that holds its test (§10), so the runs of other changes are not needed.
 - It runs `npx playwright test --reporter=json` in the `Tests:` folder (arguments after `--` go to Playwright)
   with two workers, so the machine does not lag; the developer sets another number with `E2E_WORKERS` (`4`,
   `50%`) or with `--workers` after `--`. It sets `E2E_BASE_URL` for `Start: developer at <url>`, and appends the
@@ -210,16 +216,18 @@ node openspec/tooling/bin/e2e-run.mjs --change <change> -- -g "two sales"    # b
   script's output does not show them.
 - **Never edit `e2e-runs.json`** and never record a result another way: the archive trusts only this file, and
   it is reviewed in the pull request. Do not run `npx playwright test` directly for results that should count.
-- **The E2E tests never run at the same time as another test suite**: start them only after the full suite and
-  every subagent's tests have ended.
+- **The E2E tests never run at the same time as another test suite**: start them only after the run of the
+  change's own test files and the quality checks and every subagent's tests have ended
+  (`openspec/protocols/testing.md` §6).
 
 ## 8. Failing tests
 
 On a change stamped 0.5.0 or later the failing tests of one run go to one subagent, which reruns only its tests;
-you make the full run afterwards (`openspec/protocols/subagents.md` §8).
+you make one run of the change's E2E test files afterwards (`openspec/protocols/subagents.md` §8).
 
-- **Only the failing tests run again.** After the first full run, while tests are fixed, run only the failing
-  tests again, by file or by title (§7). When they pass, make one full run: it proves the stage.
+- **Only the failing tests run again.** After the first run of the change's E2E test files, while tests are fixed,
+  run only the failing tests again, by file or by title (§7). When they pass, make one run of the change's E2E test
+  files: it proves the stage.
 - **At most three fix attempts per test**, in the application code or in how the test performs its steps. A
   flaky test is fixed like any failing one; each attempt counts. After the third failed attempt stop and show
   the developer the failure and what you tried.
@@ -270,7 +278,7 @@ The stage completes by itself, without a confirmation, when the archive checks o
   `retries: 0`;
 - the result is still **valid**:
   - any change to a project file outside `openspec/` and outside the test folder (the application) makes every
-    result invalid: run every test again;
+    result invalid: run the change's E2E test files again;
   - a change to a test's own file makes only that test's results invalid; a file a test recorded by any change's
     run lives or lived in is a test's own file, so the pruning of an archived change (§13) invalidates no result
     of an open change that did not run its tests;
@@ -280,8 +288,8 @@ The stage completes by itself, without a confirmation, when the archive checks o
 
 **Changes after the stage** (a review fix, a late task):
 
-- When the change touches business logic (calculations, rules, statuses, data, permissions), run the E2E tests
-  again yourself, without asking.
+- When the change touches business logic (calculations, rules, statuses, data, permissions), run the change's E2E
+  test files again yourself, without asking.
 - Otherwise (a comment, a typo, a log line) ask the developer whether to run them again. When the developer
   decides no new run is needed, get the current state id with
   `node openspec/tooling/bin/e2e-run.mjs --change <change> --state` and add

@@ -65,7 +65,7 @@ A manual check SHALL NOT become a task in `tasks.md` and SHALL NOT block the arc
 - **AND** the archive is not blocked by them
 
 ### Requirement: Implementation report
-The agent SHALL keep one implementation report, `apply-report.md`, in the change folder: written at the end of the tasks, updated after the E2E stage and after the consent list. It stays in the archived change. On a change implemented through subagents the report also has a section "Subagent runs" with one line per run: the task group (or `fix: <what>` / `full suite`), the tasks done, the model and the test result. Its absence never blocks the archive.
+The agent SHALL keep one implementation report, `apply-report.md`, in the change folder: written at the end of the tasks, updated after the E2E stage and after the consent list. It stays in the archived change. With subagents it also has a section "Subagent runs" with one line per run: the task group (or `fix: <what>`, `own tests`, `full suite` when asked for), the tasks done, the model and the test result. Its absence never blocks the archive.
 
 #### Scenario: Report after the tasks
 - **WHEN** the last task is done

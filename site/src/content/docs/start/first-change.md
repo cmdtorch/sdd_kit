@@ -38,8 +38,8 @@ fresh chat:
 /openspec-apply-change
 ```
 
-Apply writes the tests first, then the code, runs the test review and the full suite, and stops only for
-decisions that belong to you.
+Apply writes the tests first, then the code, runs the test review and the change's own tests, and stops only for
+decisions that belong to you. The full suite runs only when you ask for it; the agent first says how long it takes.
 
 ## 4. Archive
 

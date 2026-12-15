@@ -161,7 +161,7 @@ export function writeChange(root, rows, { name = CHANGE, schema = 'lean', marked
       ...repos.flatMap((r, k) => [`## ${k + 1}. [${r}] Orders in ${r}`, '', `- [x] ${k + 1}.1 Write the tests and the code`, '']),
       `## ${repos.length + 1}. Final checks`,
       '',
-      `- [x] ${repos.length + 1}.1 Run the full suite`,
+      `- [x] ${repos.length + 1}.1 Run the change's own tests`,
       '',
     ].join('\n');
   write(root, `${dir}/tasks.md`, taskText);

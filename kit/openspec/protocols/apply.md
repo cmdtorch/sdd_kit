@@ -7,23 +7,25 @@ writes with the first artifact of a new change. A change without the stamp start
 finish it as its tasks say (its manual checks stay tasks, and it needs no `apply-report.md`).
 
 When the planning artifacts are complete, the developer has made every decision that belongs to them. Apply
-then runs to the end — every task, the test review, the full suite and the E2E stage, without a question to the
-developer — except at the stops of §2. How the tests are written and run: `openspec/protocols/testing.md`;
-the E2E stage: `openspec/protocols/e2e.md`.
+then runs to the end — every task, the test review, the run of the change's own tests and the E2E stage, without a
+question to the developer — except at the stops of §2. How the tests are written and run:
+`openspec/protocols/testing.md`; the E2E stage: `openspec/protocols/e2e.md`.
 
 ## 1. Order of work
 
 1. **Start check** (§4), before the first task, when the verification plan needs a running application, unless
    the change's start check already passed right after the Main round.
 2. **Tasks**, group by group, test first (`openspec/protocols/testing.md` §5).
-3. **Test review and full suite** (`openspec/protocols/testing.md` §6).
-4. **E2E stage**, when the change needs it (`openspec/protocols/e2e.md`).
+3. **Test review and the change's own tests**: the test review, then one run of the change's own test files and the
+   quality checks (`openspec/protocols/testing.md` §6). The full suite runs only when the developer asks for it.
+4. **E2E stage**, when the change needs it, once: after the run of the change's own test files and the quality
+   checks, never after each task, and with only the change's E2E test files (`openspec/protocols/e2e.md`).
 5. **`apply-report.md`** (§7), then the **consent list** (§8).
 6. **Ready message** (§9).
 
 On a change stamped 0.5.0 or later, every task group before the final group is handed to a new subagent, and this
 cannot be switched off; you orchestrate and edit no project code: every fix and verify run in subagents, and
-you run the full suite yourself. How: `openspec/protocols/subagents.md`.
+you run the change's own test files at the end yourself. How: `openspec/protocols/subagents.md`.
 
 ## 2. Stops
 
@@ -189,7 +191,7 @@ None.
 
 - 1. Order model — 1.1–1.3 — sonnet — 12 tests pass
 - 2. Order API — 2.1–2.4 — sonnet — 2 tests fail: create order, cancel order
-- full suite — — opus — every test passes
+- own tests — — opus — every test passes
 ```
 
 - **Manual checks**: every `manual` row of the verification plan and every test case labelled `manual`, with
@@ -200,11 +202,11 @@ None.
   after the fix attempts, and, when E2E is skipped, every case labelled `e2e`. Each entry has its reason; the
   entries agreed by the developer carry `Consent:`.
 - **Weakened tests**: §6.
-- **Subagent runs**: on a change implemented through subagents, one line per subagent run and one for your
-  full-suite run, in the order they finished:
-  `- <group | fix: <what> | full suite> — <tasks> — <model> — <test result>`. The group is its number and name; a
-  replacement subagent gets its own line. The section is optional: it is never checked and never blocks the
-  archive.
+- **Subagent runs**: on a change implemented through subagents, one line per subagent run and one for your end run
+  of the change's own tests, in the order they finished:
+  `- <group | fix: <what> | own tests | full suite> — <tasks> — <model> — <test result>`. The group is its number and
+  name; a replacement subagent gets its own line; `full suite` only for a full suite the developer asked for. The
+  section is optional: it is never checked and never blocks the archive.
 - An empty section says `None.`. Entries are `### <capability-path> :: <scenario or case name>` (for weakened
   tests `### <test file> :: <test name>` or `### <file> :: lint rule <rule>`) with the lines `Reason:`,
   `Steps:`, `Expected:`, `Change:` and `Consent:` as above.

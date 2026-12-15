@@ -31,8 +31,11 @@ const section = (text, n) => {
 
 describe('autonomous apply: running without the developer', () => {
   // @scenario workflow/autonomous-apply :: Planning complete, nothing blocks
-  test('apply runs every task, the test review, the full suite and the E2E stage without a question', () => {
-    assert.match(APPLY, /every task, the test review, the full suite and the E2E stage, without a question to the developer/);
+  test('apply runs every task, the test review, the run of the change\'s own tests and the E2E stage without a question', () => {
+    assert.match(APPLY, /Apply then runs to the end — every task, the test review, the run of the change's own tests and the E2E stage, without a question to the developer — except at the stops of §2/);
+    assert.doesNotMatch(APPLY, /the test review, the full suite and the E2E stage/);
+    const order = section(protocol('apply.md'), 1);
+    assert.match(order, /3\. \*\*Test review and the change's own tests\*\*: the test review, then one run of the change's own test files and the quality checks \(`openspec\/protocols\/testing\.md` §6\)\. The full suite runs only when the developer asks for it/);
     for (const s of SCHEMAS) {
       const a = applyInstruction(s);
       assert.match(a, /openspec\/protocols\/apply\.md/, s);
@@ -253,7 +256,7 @@ describe('implementation report: the subagent runs', () => {
   const KIT_VERSION = JSON.parse(kit('openspec', 'tooling', 'kit.json')).kitVersion;
   const REPORT = '# Apply Report\n\n## Manual checks\n\nNone.\n\n## Not verified automatically\n\nNone.\n\n## Weakened tests\n\nNone.\n';
   const RUNS = '\n## Subagent runs\n\n- 1. Order model — 1.1–1.3 — sonnet — 12 tests pass\n- 2. Order API — 2.1–2.2 — sonnet — broke off at 2.3\n'
-    + '- 2. Order API — 2.3–2.4 — sonnet — 2 tests fail: create order, cancel order\n- full suite — — opus — every test passes\n';
+    + '- 2. Order API — 2.3–2.4 — sonnet — 2 tests fail: create order, cancel order\n- own tests — — opus — every test passes\n';
   /** Stamped copy of a fixture project with the given apply-report.md; runs check-apply-report as a process. */
   function checkReport(content, stamp = KIT_VERSION) {
     const root = mkdtempSync(join(tmpdir(), 'sdd-kit-runs-'));
@@ -289,13 +292,22 @@ describe('implementation report: the subagent runs', () => {
     assert.equal(parseApplyReport(REPORT).subagentRuns, null);
   });
 
+  // @scenario workflow/test-runs :: E2E only after the end run
+  test('apply.md starts the E2E stage once, after the run of the change\'s own tests, not after each task', () => {
+    assert.match(section(protocol('apply.md'), 1), /4\. \*\*E2E stage\*\*, when the change needs it, once: after the run of the change's own test files and the quality checks, never after each task, and with only the change's E2E test files \(`openspec\/protocols\/e2e\.md`\)/);
+    assert.match(TESTING, /\*\*E2E stage\*\*, when the change needs it \(`openspec\/protocols\/e2e\.md`\), once, after the end run of the change's own tests and the quality checks, never after each task/);
+  });
+
   // @scenario workflow/manual-checks :: Report records the subagent runs
   test('apply.md §7 names the "Subagent runs" section and its line format', () => {
     // §7 holds a fenced example with `## ` headings, so read it up to `## 8.`
     const s = flat(protocol('apply.md').split('\n## 7. ')[1].split('\n## 8. ')[0]);
     assert.match(s, /## Subagent runs - 1\. Order model — 1\.1–1\.3 — sonnet — 12 tests pass/);
-    assert.match(s, /\*\*Subagent runs\*\*: on a change implemented through subagents, one line per subagent run/);
-    assert.match(s, /`- <group \| fix: <what> \| full suite> — <tasks> — <model> — <test result>`/);
+    assert.match(s, /- own tests — — opus — every test passes ```/);
+    assert.doesNotMatch(s, /- full suite — — opus/);
+    assert.match(s, /\*\*Subagent runs\*\*: on a change implemented through subagents, one line per subagent run and one for your end run of the change's own tests, in the order they finished/);
+    assert.match(s, /`- <group \| fix: <what> \| own tests \| full suite> — <tasks> — <model> — <test result>`/);
+    assert.match(s, /`full suite` only for a full suite the developer asked for/);
     assert.match(s, /a replacement subagent gets its own line/);
     assert.match(s, /never checked and never blocks the archive/);
   });

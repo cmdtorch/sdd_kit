@@ -18,10 +18,10 @@ developer once and suggest writing the commands into CLAUDE.md.
 
 | Level | What | When it runs |
 |---|---|---|
-| `unit` | a unit of logic in isolation (rules, calculations, validation) | during TDD, scoped to what you are changing |
-| `integration` | several parts together through a real interface (an API call, a database, a component with its data layer) | during TDD, scoped; again with the full suite |
+| `unit` | a unit of logic in isolation (rules, calculations, validation) | during TDD, only the change's own test files (§5); again in the end run of the change's own tests (§6) |
+| `integration` | several parts together through a real interface (an API call, a database, a component with its data layer) | during TDD, only the change's own test files (§5); again in the end run of the change's own tests (§6) |
 | `manual` | a check that cannot be automated, or the extra check of a dangerous function | listed for QA in `apply-report.md`, never a task (`openspec/protocols/apply.md` §7) |
-| full suite | the whole test suite + the project's quality checks (lint, types, build) | once at the end of apply, and in the project's CI |
+| full suite | the whole test suite of the project | only when the developer explicitly asks for it (§6), and in the project's CI |
 
 Test cases carry coarser **verification labels** (`openspec/protocols/test-cases.md`): `automated` (a test
 below the user interface), `e2e` (the full user path through the interface, tested in the E2E stage of
@@ -167,73 +167,86 @@ On a change stamped 0.5.0 or later each task group is done by a subagent that fo
 
 - **TDD per task group:** write the tests for the group's scenarios first and watch them fail for the
   right reason, then implement and watch them pass, then refactor.
-- **Own test files only.** On a change stamped 0.7.0 or later a task group runs only its own test files: the test
-  files it creates or changes and the existing test files of the code it changes, each with the one-file command
-  of `openspec/test-commands.md` (§8), or with the project's instructions when the file has none. It never runs a
-  whole folder of tests or the full suite. Example: a group that changes `api/orders.py` and writes
-  `api/tests/test_orders.py`, in a folder `api/tests/` of 40 test files, runs `api/tests/test_orders.py` and the
-  existing test file of `api/orders.py`, each with the one-file command, and neither the folder `api/tests/` nor
-  the full suite. After a fix for a failing own test, rerun that test file, or only the failed tests with the
-  failed-only command, and no wider run.
-- **Fix subagents too.** On the same changes every other implementation subagent of apply (a replacement, a
-  collision fix, a review fix, a full-suite fix) runs only the test files of its work, with the one-file or the
-  failed-only command, and no folder or full-suite run: a subagent that strengthens the assertions of
-  `api/tests/test_orders.py` after the test review runs `api/tests/test_orders.py` with the one-file command and no
-  wider run. The subagents of the E2E stage keep running the E2E tests through `e2e-run.mjs`
+- **Own test files only, on every change.** On every change, stamped or not, and for unit, integration and E2E
+  tests, a task group runs only its own test files: the test files it creates or changes and the existing test files
+  of the code it changes, each with the one-file command of `openspec/test-commands.md` (§8), or with the project's
+  instructions when the file has none. It never runs a whole folder of tests or the full suite. Example: a group
+  that changes `api/orders.py` and writes `api/tests/test_orders.py`, in a folder `api/tests/` of 40 test files,
+  runs `api/tests/test_orders.py` and the existing test file of `api/orders.py`, each with the one-file command, and
+  neither the folder `api/tests/` nor the full suite. After a fix for a failing own test, rerun that test file, or
+  only the failed tests with the failed-only command, and no wider run.
+- **Fix subagents too.** Every other implementation subagent of apply (a replacement, a collision fix, a review fix,
+  a fix after the end run) runs only the test files of its work, with the one-file or the failed-only command, and
+  no folder or full-suite run: a subagent that strengthens the assertions of `api/tests/test_orders.py` after the
+  test review runs `api/tests/test_orders.py` with the one-file command and no wider run. The subagents of the E2E
+  stage keep running the E2E tests through `e2e-run.mjs`, with only the change's E2E test files
   (`openspec/protocols/e2e.md`).
-- **Wider runs at the end.** The tests outside the groups' own files (the rest of a folder, the whole suite) run
-  only in the main agent's full-suite run at the end of apply (§6). No test is left out: the full suite at the end
-  covers every test of the project. The kit's hook `test-run-guard` blocks the file's `Full suite` command inside
-  a `task-implementer` subagent.
-- **Earlier changes.** A change stamped below 0.7.0 or without the stamp keeps the earlier rule: run tests scoped
-  to what you are changing; the full suite runs at the end.
+- **Collisions.** When the changed-files check finds a collision (`openspec/protocols/subagents.md` §5), the tests of
+  both groups are the own test files of each group, each run with the one-file command, with no folder or
+  full-suite run. Example: group 3 changed a file in the area of the accepted group 2: run the own test files of
+  group 2 and group 3 with the one-file command.
+- **No wider run.** Tests outside the change's own test files (the rest of a folder, the full suite) do not run
+  during apply: the end of apply makes one run of the change's own test files, and the full suite runs only when the
+  developer asks for it (§6). The kit's hook `test-run-guard` blocks the file's `Full suite` command inside a
+  `task-implementer` subagent.
 - **Long runs in the background**, on every change. A test run is long when its command's duration in
   `openspec/test-commands.md` is 2 minutes or more, or when it is wider than single test files (the failed-only
   command, the full suite) and no duration is written. Start a long run with the Bash tool's background mode, end
   your step and read the result when the notice that it ended arrives. Never start it as a foreground command, and
-  never wait for it with repeated sleep-and-check commands. Examples: a full suite written as `— 12 min` starts in
-  the background, and its result is read when the run has ended; a failed-only command without a duration starts
-  in the background; a one-file command written as `— 3 min` starts in the background; a one-file command written
-  as `— 1 min` is not long and runs in the foreground. The hook `test-run-guard` blocks a long `Full suite`
+  never wait for it with repeated sleep-and-check commands. Examples: a full suite the developer asked for, written
+  as `— 12 min`, starts in the background, and its result is read when the run has ended; a failed-only command
+  without a duration starts in the background; a one-file command written as `— 3 min` starts in the background; a
+  one-file command written as `— 1 min` is not long and runs in the foreground. The hook `test-run-guard` blocks a long `Full suite`
   command of the file started in the foreground.
 - Gaps in requirements found while coding → `## Apply round` in `clarifications.md` (see `questions.md`).
   Do not guess.
 
 ## 6. End of apply
 
-On a change stamped 0.5.0 or later the main agent runs the full suite itself and the fixes run in subagents
-(`openspec/protocols/subagents.md` §8).
+On a change stamped 0.5.0 or later the main agent runs the change's own test files itself and the fixes run in
+subagents (`openspec/protocols/subagents.md` §8).
 
 1. Run the `test-reviewer` subagent (`openspec/protocols/review-tests.md`) and fix its blocker and
    major findings.
-2. Run the project's **full test suite and quality checks**. Fix what fails (§7). Report the commands
-   and their result to the developer. Start the full suite in the background when it is long (§5). On a change
-   stamped 0.7.0 or later this is the only wider run: when it fails, the fix subagent reruns only the failing
-   tests (that test file or the failed-only command), never the full suite, and you run the failed commands again
-   yourself. Example: group 2 breaks a test in `api/tests/test_invoices.py`, a file that is not its own: your
-   full-suite run reports the failing test, and one fix subagent gets it with the failing output. Apply ends
-   without a stop only when the full suite has run at least once and its last run covered every test of the
-   project and passed.
-3. Write `apply-report.md` (`openspec/protocols/apply.md` §7): every `manual` row and every test case labelled
+2. **The end run of the change's own tests.** After the last task group make one run of all the change's own test
+   files, the own test files of every group (§5), each with the one-file command, plus the project's quality checks
+   (lint, types, build). Run no folder of tests and not the full suite. Example: group 1 wrote
+   `api/tests/test_orders.py`, and group 2 wrote `web/src/orders.test.ts` and changed `web/src/cart.ts`, whose
+   existing test file is `web/src/cart.test.ts`: run these three files, each with the one-file command, and the
+   quality checks. Report the commands and their result to the developer. When a test fails, the failing files go
+   to one fix subagent with the failing output (§7); it reruns only those files, or only the failed tests with the
+   failed-only command. Afterwards run again yourself only the failing files and the failed quality checks, not the
+   other own files: no second run of all of them. Example: the end run reports a failing test in
+   `web/src/cart.test.ts` only: the fix subagent reruns `web/src/cart.test.ts`, and then you run
+   `web/src/cart.test.ts` again, not the other own files.
+3. **The full suite only on request.** Run the project's full suite only when the developer explicitly asks for it.
+   Before you start it, say how long it takes: the duration of the `Full suite:` line of
+   `openspec/test-commands.md`, or that no duration is written. Example: with ``Full suite: `make test` — 12 min``
+   say that it takes about 12 minutes, then start `make test`; with ``Full suite: `make test` `` and no duration say
+   that no duration is written, then start `make test`. Start it in the background when it is long (§5). Its
+   absence never blocks apply or the archive: when the developer did not ask for it, apply ends without a full-suite
+   run and you tell the developer that the change is ready to archive.
+4. Write `apply-report.md` (`openspec/protocols/apply.md` §7): every `manual` row and every test case labelled
    `manual` under "Manual checks", with its steps, expected outcome and reason, dangerous checks first. QA
    performs them after the archive; they are not tasks.
-4. **E2E stage**, when the change needs it (`openspec/protocols/e2e.md`): E2E tests for the `e2e` cases
-   (or the listed scenarios on `clarify` and `lean`), run only with `node openspec/tooling/bin/e2e-run.mjs`,
-   and in UI mode the comparison with the screenshots. When E2E is skipped, every test case labelled `e2e`
+5. **E2E stage**, when the change needs it (`openspec/protocols/e2e.md`), once, after the end run of the change's
+   own tests and the quality checks, never after each task: E2E tests for the `e2e` cases (or the listed scenarios
+   on `clarify` and `lean`), run only with `node openspec/tooling/bin/e2e-run.mjs` and only the change's E2E test
+   files, and in UI mode the comparison with the screenshots. When E2E is skipped, every test case labelled `e2e`
    (alone or with other labels) goes under "Not verified automatically" in `apply-report.md`; accepted cases
    go there too, with their reasons. Then ask the consent list (`openspec/protocols/apply.md` §8).
-5. Run the archive checks yourself:
+6. Run the archive checks yourself:
    `node openspec/tooling/checks/check-traceability.mjs --change <change> --markers`, and when the change has
    `e2e.md`, `node openspec/tooling/checks/check-e2e.mjs --change <change> --mode archive`.
-6. Tell the developer the change is ready to archive (`openspec/protocols/apply.md` §9); the developer
+7. Tell the developer the change is ready to archive (`openspec/protocols/apply.md` §9); the developer
    archives it with `/openspec-archive-change`. The archive gate checks that every task is done, every
    automated scenario has a marked test, the artifacts pass the kit checks and the test review is done; on
    the test-case schemas also that `test-cases.md` passes its check and every `automated` case has a test
    with its case reference; and that the E2E stage is complete (on the test-case schemas `e2e.md` with the
    E2E decision is required; `Mode: skipped` never blocks). On a change with the kit version stamp it also
    checks `apply-report.md`: a missing test is accepted only for an entry of "Not verified automatically" with
-   the developer's `Consent:`, and every such entry needs one. Test cases stay in the archived change; they are
-   not merged into the specs.
+   the developer's `Consent:`, and every such entry needs one. No gate asks for a full-suite run. Test cases stay
+   in the archived change; they are not merged into the specs.
 
 ## 7. When something fails
 

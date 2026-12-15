@@ -198,6 +198,13 @@ describe('subagents protocol: the changed-files check', () => {
     assert.match(s, /still fail after the second attempt, stop: do not accept the group, and show the developer the failing tests and both fix attempts/);
     assert.match(s, /A group with an open collision is not accepted/);
   });
+
+  test('after a collision the own test files of both groups run with the one-file command, on every change', () => {
+    const s = section(5);
+    assert.match(s, /On every change, stamped or not, the tests of both groups are the own test files of each group \(`openspec\/protocols\/testing\.md` §5\), each run with the one-file command, with no folder or full-suite run/);
+    assert.match(s, /run the own test files of group 2 and group 3 with the one-file command/);
+    assert.doesNotMatch(s, /stamped 0\.7\.0 or later/);
+  });
 });
 
 describe('subagents protocol: accepting a group', () => {
@@ -256,34 +263,33 @@ describe('subagents protocol: stops', () => {
 
 describe('subagents protocol: the final group', () => {
   // @scenario workflow/subagent-apply :: Final group
-  test('the main agent runs the final group: the test reviewer, the full suite and apply-report.md', () => {
+  test('the main agent runs the final group: the test reviewer, the change own test files and apply-report.md, no full suite unless asked', () => {
     const s = section(8);
     assert.match(s, /You run the final group yourself/);
     assert.match(s, /1\. Start the `test-reviewer` subagent/);
-    assert.match(s, /2\. Run the project's full test suite and quality checks yourself/);
+    assert.match(s, /2\. Make one run of all the change's own test files and the quality checks yourself/);
     assert.match(s, /4\. Write `apply-report\.md`/);
+    assert.match(s, /Run the full suite only when the developer explicitly asks for it, after you say how long it takes \(`openspec\/protocols\/testing\.md` §6\); its absence never blocks apply or the archive/);
+    assert.doesNotMatch(s, /Run the project's full test suite/);
     assert.doesNotMatch(s, /Hand the full suite to a new subagent/);
   });
 
   // @scenario workflow/subagent-apply :: End-of-apply suite passes
-  test('the main agent runs the full suite and quality checks itself and starts no subagent when they pass', () => {
+  test('the main agent runs the change own test files and quality checks itself and starts no subagent when they pass', () => {
     const s = section(8);
-    assert.match(s, /Run the project's full test suite and quality checks yourself \(`openspec\/protocols\/testing\.md` §6\) and report the commands and their result to the developer/);
-    assert.match(s, /When they pass, start no subagent/);
+    assert.match(s, /Make one run of all the change's own test files and the quality checks yourself \(`openspec\/protocols\/testing\.md` §6\): the own test files of every group, each with the one-file command, plus the project's quality checks \(lint, types, build\); no folder of tests and not the full suite/);
+    assert.match(s, /Report the commands and their result to the developer\. When they pass, start no subagent/);
+    // a long run of own files (2 minutes or more) starts in the background
+    assert.match(s, /Start a run in the background when it is long \(`openspec\/protocols\/testing\.md` §5\) and read its result when the run has ended/);
   });
 
   // @scenario workflow/subagent-apply :: End-of-apply suite fails
   test('a failing command goes to one subagent with the failing output; the main agent reruns it and stops after the second failed fix', () => {
     const s = section(8);
-    assert.match(s, /When a command fails, hand the fix to one new subagent together with the failing output, then run the failed commands again yourself/);
-    assert.match(s, /after the second failed fix attempt stop and show the developer the failures/);
-  });
-
-  // @scenario workflow/subagent-apply :: Testing protocol agrees
-  test('testing.md §6 says the main agent runs the full suite and the fixes run in subagents', () => {
-    assert.match(protoSection('testing.md', 6), /On a change stamped 0\.5\.0 or later the main agent runs the full suite itself and the fixes run in subagents \(`openspec\/protocols\/subagents\.md` §8\)/);
-    // apply.md, where apply starts, agrees
-    assert.match(protoSection('apply.md', 1), /every fix and verify run in subagents, and you run the full suite yourself/);
+    assert.match(s, /When a command fails, hand the fix to one new subagent together with the failing output; it reruns only the failing files, or only the failed tests with the failed-only command/);
+    assert.match(s, /Then run the failed commands again yourself: only the failing files and the failed quality checks, no second run of all the own test files/);
+    assert.match(s, /After the second failed fix attempt stop and show the developer the failures/);
+    assert.doesNotMatch(s, /stamped 0\.7\.0 or later/);
   });
 
   // @scenario workflow/subagent-apply :: Fix after the test review
@@ -299,21 +305,24 @@ describe('subagents protocol: the final group', () => {
   });
 
   // @scenario workflow/subagent-apply :: Failing tests of one E2E run go to one subagent
-  test('the failing tests of one E2E run go to one subagent that reruns them, and the main agent makes the full run', () => {
+  test('the failing tests of one E2E run go to one subagent that reruns them, and the main agent runs the change E2E files again', () => {
     const s = section(8);
+    assert.match(s, /3\. The E2E stage \(`openspec\/protocols\/e2e\.md`\), when the change needs it, once, after the run of step 2: you write `e2e\.md` and run the change's E2E test files with `e2e-run\.mjs`, never the whole E2E folder/);
+    assert.doesNotMatch(s, /make the full runs/);
     assert.match(s, /Hand the failing tests of one run to one new subagent together: it fixes the application code or the test, reruns only its tests through `e2e-run\.mjs`, makes at most three fix attempts per test \(`openspec\/protocols\/e2e\.md` §8\) and reports what still fails/);
-    assert.match(s, /Afterwards make the full run yourself/);
+    assert.match(s, /Afterwards make one run of the change's E2E test files yourself/);
     assert.doesNotMatch(s, /Each E2E fix subagent makes one fix attempt/);
   });
 
   // @scenario workflow/subagent-apply :: Failing E2E test
   test('a failing E2E test is fixed by a new subagent and the main agent runs the E2E tests again', () => {
     assert.match(section(8), /Hand the failing tests of one run to one new subagent together: it fixes the application code or the test/);
-    assert.match(section(8), /Afterwards make the full run yourself/);
-    assert.match(protoSection('e2e.md', 8), /On a change stamped 0\.5\.0 or later the failing tests of one run go to one subagent, which reruns only its tests; you make the full run afterwards \(`openspec\/protocols\/subagents\.md` §8\)/);
+    assert.match(section(8), /Afterwards make one run of the change's E2E test files yourself/);
+    assert.doesNotMatch(protoSection('e2e.md', 8), /you make the full run afterwards/);
+    assert.match(protoSection('e2e.md', 8), /On a change stamped 0\.5\.0 or later the failing tests of one run go to one subagent, which reruns only its tests; you make one run of the change's E2E test files afterwards \(`openspec\/protocols\/subagents\.md` §8\)/);
     // writing the E2E tests also goes to a task-implementer, and e2e.md §6 says so where the tests are written
     assert.match(protoSection('e2e.md', 6), /On a change stamped 0\.5\.0 or later the E2E tests are written by a `task-implementer` subagent \(`openspec\/protocols\/subagents\.md` §8\)/);
-    assert.match(section(9), /\(a task group, a replacement, a collision fix, a review fix, a full-suite fix, writing the E2E tests, an E2E fix\) is a `task-implementer` subagent/);
+    assert.match(section(9), /\(a task group, a replacement, a collision fix, a review fix, a fix after the end run, writing the E2E tests, an E2E fix\) is a `task-implementer` subagent/);
   });
 
   test('testing.md points to the subagents protocol during apply', () => {
@@ -335,20 +344,28 @@ describe('subagents protocol: models and the progress line', () => {
     assert.match(s, /pass that model to the subagents of task groups, their replacements and collision fixes/);
     assert.match(s, /`inherit` means: pass no model, the subagent runs on the main chat's model/);
     assert.match(s, /When it also prints a `warning:` line, repeat it in the chat/);
-    assert.match(s, /Every other subagent, among them full-suite fixes, review fixes, E2E fixes and verify, runs on the main chat's model, whatever the setting/);
+    assert.match(s, /Every other subagent, among them fixes after the end run, review fixes, E2E fixes and verify, runs on the main chat's model, whatever the setting/);
+    assert.doesNotMatch(s, /full-suite fix/);
   });
 
   // @scenario workflow/subagent-apply :: Group finished, tests pass
   test('after each subagent one chat line names the group, tasks, model and test result', () => {
     const s = section(9);
-    assert.match(s, /After each subagent ends, and after your own full-suite run, write one line in the chat: the group number and name \(for a subagent without a group `fix: <what>`, for your full-suite run `full suite`\), the tasks done, the model it ran on, and whether its tests pass or which fail/);
+    assert.match(s, /After each subagent ends, and after your own end run of the change's own tests, write one line in the chat: the group number and name \(for a subagent without a group `fix: <what>`, for your end run `own tests`, for a full suite the developer asked for `full suite`\), the tasks done, the model it ran on, and whether its tests pass or which fail/);
     assert.match(s, /`2\. Order API — 2\.1–2\.4 — sonnet — tests pass`/);
     assert.match(s, /`## Subagent runs` of `apply-report\.md`/);
   });
 
+  // @scenario workflow/subagent-apply :: End run finished
+  test('the line of the main agent end run starts with own tests and names the main chat model and the result', () => {
+    const s = section(9);
+    assert.match(s, /`own tests — — opus — every test passes` \(your own run, so the model is the main chat's model\)/);
+    assert.doesNotMatch(s, /your own full-suite run/);
+  });
+
   // @scenario workflow/subagent-apply :: Full-suite subagent finished
-  test('the line of the main agent own full-suite run starts with full suite and names the main chat model and the result', () => {
-    assert.match(section(9), /`full suite — — opus — every test passes` \(your own run, so the model is the main chat's model\)/);
+  test('a full suite the developer asked for gets a line starting with full suite, with the main chat model and the result', () => {
+    assert.match(section(9), /`full suite — — opus — every test passes`, only for a full suite the developer asked for/);
   });
 
   // @scenario workflow/subagent-apply :: Group finished, tests fail
@@ -433,6 +450,10 @@ describe('subagent definitions', () => {
     assert.match(body, /On any stop of `openspec\/protocols\/apply\.md` §2 \(requirement gap, test still failing after two attempts, environment, consent, outside the plan\), stop and write a stop report: what, why, what you need/);
     assert.match(fm.description, /writing the E2E tests/);
     assert.match(body, /`Changed files:`/);
+    // only the own test files, on every change; the full suite only at the developer's request, by the main agent
+    assert.match(body, /Never run a whole folder of tests or the full suite, on every change, stamped or not: the full suite runs only when the developer asks for it, run by the main agent, and the kit blocks the file's full-suite command here/);
+    assert.doesNotMatch(body, /the main agent runs it at the end/);
+    assert.doesNotMatch(body, /stamped below 0\.7\.0/);
   });
 
   // @scenario workflow/subagent-apply :: Subagent definition allows running its E2E tests
@@ -440,7 +461,8 @@ describe('subagent definitions', () => {
     const { fm, body } = await installed('task-implementer');
     assert.match(body, /On an E2E fix, rerun only your failing tests, by file or by title, through `node openspec\/tooling\/bin\/e2e-run\.mjs --change <change> -- <file or -g "title">`/);
     assert.match(body, /at most three fix attempts per test \(`openspec\/protocols\/e2e\.md` §8\); after the third failed attempt on a test stop and report it as still failing/);
-    assert.match(fm.description, /a full-suite fix/);
+    assert.match(fm.description, /a fix after the end run/);
+    assert.doesNotMatch(fm.description, /full-suite fix/);
     assert.doesNotMatch(fm.description, /the full suite,/);
   });
 

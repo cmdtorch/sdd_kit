@@ -86,17 +86,18 @@ in its repository.
 repository, ask the developer once and suggest writing the commands into `AGENTS.md`, never into `CLAUDE.md`.
 This replaces the suggestion of `openspec/protocols/apply.md` §4 in a meta-repository.
 
-## 5. The full suite per repository and the report
+## 5. The change's own tests per repository and the report
 
-At the end of apply (`openspec/protocols/testing.md` §6) run the full suite and the quality checks in every
-repository a task group names, each with its own commands. `apply-report.md` gets one section
-`## Repository: <name>` per such repository, after the sections of `openspec/protocols/apply.md` §7:
+At the end of apply (`openspec/protocols/testing.md` §6) run the change's own test files of every repository a task
+group names, each with that repository's own commands, and its quality checks; never its full suite, unless the
+developer asks for it. `apply-report.md` gets one section `## Repository: <name>` per such repository, after the
+sections of `openspec/protocols/apply.md` §7. Its `Command:` lines name the commands you ran:
 
 ```markdown
 ## Repository: backend
 
-Command: mise run test:backend
-Result: 214 passed
+Command: mise run test:backend -- tests/test_orders.py
+Result: 12 passed
 
 ## Repository: root
 

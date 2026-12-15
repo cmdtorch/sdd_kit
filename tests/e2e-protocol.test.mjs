@@ -1,5 +1,6 @@
-// Text tests for the E2E stage protocol (change faster-test-stage): the reuse of a running application, the
-// worker limit, and which tests run while failing tests are fixed. These tests read the kit text of
+// Text tests for the E2E stage protocol (changes faster-test-stage and own-tests-only): the reuse of a running
+// application, the worker limit, which tests run while failing tests are fixed, and that every run passes only the
+// change's E2E test files. These tests read the kit text of
 // openspec/protocols/e2e.md and check that each rule is stated in the section where the agent reads it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,13 +37,47 @@ describe('e2e protocol: a running application is reused', () => {
   });
 });
 
+describe('e2e protocol: only the change\'s E2E test files run', () => {
+  // @scenario e2e/tests :: Protocol forbids a run of the whole folder
+  test('every run passes the change\'s E2E test files after -- and never runs the whole E2E test folder', () => {
+    const s = section(7, 'Running the tests');
+    assert.match(s, /Every run passes the change's E2E test files after `--`: the files of the `Tests:` folder that hold a test referencing a case or scenario of the change \(an `@case` of its `e2e` cases or an `@scenario` of its listed scenarios\)/);
+    assert.match(s, /Never run the whole E2E test folder, so the tests of other changes do not run/);
+    // no example runs the script without files after `--`
+    assert.doesNotMatch(s, /# every test/);
+    assert.doesNotMatch(s, /e2e-run\.mjs --change <change> +#/);
+    // every command line of §7 that runs the script passes files or a title after `--` (other than `--state`)
+    const raw = RAW.match(/\n## 7\. Running the tests\n([\s\S]*?)(?=\n## \d+\. |$)/)[1];
+    const runs = raw.split('\n').filter((l) => /e2e-run\.mjs --change <change>/.test(l) && !/--state/.test(l));
+    assert.ok(runs.length > 0, 'section 7 has example runs');
+    for (const line of runs) {
+      assert.match(line, /e2e-run\.mjs --change <change> -- +\S/, `a run without files after --: ${line}`);
+    }
+  });
+
+  // @scenario e2e/tests :: Another change's E2E test is not run
+  test('the example runs export.spec.ts, which references the change, and not login.spec.ts of an archived change', () => {
+    const s = section(7, 'Running the tests');
+    assert.match(s, /node openspec\/tooling\/bin\/e2e-run\.mjs --change <change> -- export\.spec\.ts # the change's test files/);
+    assert.match(s, /in the folder `e2e\/`, `export\.spec\.ts` holds tests that reference the change's scenarios and `login\.spec\.ts` only tests of an archived change: run `export\.spec\.ts`; `login\.spec\.ts` is not run/);
+  });
+
+  // @scenario workflow/test-runs :: E2E only after the end run
+  test('e2e.md starts the E2E tests after the end run of the change\'s own tests and every subagent\'s tests', () => {
+    const s = section(7, 'Running the tests');
+    assert.match(s, /start them only after the run of the change's own test files and the quality checks and every subagent's tests have ended/);
+    assert.doesNotMatch(s, /after the full suite/);
+  });
+});
+
 describe('e2e protocol: reruns while tests are fixed', () => {
   // @scenario e2e/tests :: Protocol limits reruns to the failing tests
-  test('while tests are fixed only the failing tests run again, by file or by title, then one full run', () => {
+  test('while tests are fixed only the failing tests run again, by file or by title, then one run of the change\'s E2E files', () => {
     const s = section(8, 'Failing tests');
-    assert.match(s, /while tests are fixed, run only the failing tests again, by file or by title/);
-    assert.match(s, /When they pass, make one full run/);
-    // the section on running the tests no longer lets a single rerun stand in for the full run
+    assert.match(s, /After the first run of the change's E2E test files, while tests are fixed, run only the failing tests again, by file or by title/);
+    assert.match(s, /When they pass, make one run of the change's E2E test files: it proves the stage/);
+    assert.doesNotMatch(s, /full run/);
+    // the section on running the tests no longer lets a single rerun stand in for the run that proves the stage
     assert.doesNotMatch(section(7, 'Running the tests'), /A rerun of only the fixed test is enough/);
   });
 });

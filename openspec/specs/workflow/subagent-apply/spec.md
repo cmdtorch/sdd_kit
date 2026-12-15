@@ -24,7 +24,7 @@ On a change stamped with kit version 0.5.0 or later (`x-sdd-kit` in its `.opensp
 - **THEN** it says that every task group before the final group is handed to a new subagent on changes stamped 0.5.0 or later, and that this cannot be switched off
 
 ### Requirement: Changes started under older rules
-A change without the kit version stamp, or stamped with a kit version below 0.5.0, SHALL be implemented and verified as before: by the main agent alone, without implementation, full-suite or verify subagents.
+A change without the kit version stamp, or stamped with a kit version below 0.5.0, SHALL be implemented and verified as before: by the main agent alone, without implementation, fix or verify subagents.
 
 #### Scenario: Change stamped by an older kit
 - **GIVEN** a change whose `.openspec.yaml` has `x-sdd-kit: 0.4.0`
@@ -37,12 +37,13 @@ A change without the kit version stamp, or stamped with a kit version below 0.5.
 - **THEN** the main agent implements its tasks itself without starting implementation subagents
 
 ### Requirement: The final group is run by the main agent
-The main agent SHALL run the final group itself: it runs the test reviewer, runs the full suite, and writes `apply-report.md`. Code and test fixes inside the final group go through subagents.
+The main agent SHALL run the final group itself: it runs the test reviewer, runs the change's own test files and the quality checks, and writes `apply-report.md`. Code and test fixes inside the final group go through subagents.
 
 #### Scenario: Final group
 - **GIVEN** every group before the final group is accepted
 - **WHEN** the final group runs
-- **THEN** the main agent starts the test reviewer, runs the full suite itself and writes `apply-report.md`
+- **THEN** the main agent starts the test reviewer, runs the change's own test files and the quality checks itself and writes `apply-report.md`
+- **AND** it does not run the full suite unless the developer asks for it
 
 ### Requirement: Every code edit goes through a subagent
 In apply of a change stamped 0.5.0 or later the main agent SHALL NOT edit project code or tests: a subagent makes every edit, small fixes after a test review, a check or in the E2E stage included; the main agent writes only the change's own files (`tasks.md` check marks, `apply-report.md`, `e2e.md`, `clarifications.md`). One test review's blocker and major findings SHALL go to one subagent, and so SHALL one E2E run's failing tests, rerun via `e2e-run.mjs`, at most three fix attempts each.
@@ -73,7 +74,7 @@ In apply of a change stamped 0.5.0 or later the main agent SHALL NOT edit projec
 - **THEN** it says that an E2E fix reruns only its failing tests through `e2e-run.mjs` and stops after the third failed attempt on a test
 
 ### Requirement: Limits of an implementation subagent
-Every subagent started during apply (task group, replacement, collision fix, full suite, review or E2E fix) SHALL NOT start other subagents, SHALL NOT ask the developer, and SHALL NOT edit the change's planning artifacts (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`, test cases) or `tasks.md`.
+Every subagent started during apply (task group, replacement, collision fix, a fix after the end run, review or E2E fix) SHALL NOT start other subagents, SHALL NOT ask the developer, and SHALL NOT edit the change's planning artifacts (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`, test cases) or `tasks.md`.
 
 #### Scenario: Subagent definition states the limits
 - **GIVEN** the installed kit
@@ -220,14 +221,18 @@ A subagent that reaches a stop of the apply protocol SHALL end and report it to 
 - **THEN** no implementation subagent starts, and the main agent reports what failed and offers the ways of `openspec/protocols/apply.md` section 4
 
 ### Requirement: Progress line after each subagent
-After each finished subagent, and after its own full-suite run, the main agent SHALL write one line in the chat: the group number and name (for a subagent without a group `fix: <what>`, for the full-suite run `full suite`), the tasks done, the model it ran on, and whether the tests pass or which fail.
+After each finished subagent, and after its own end run of the change's tests, the main agent SHALL write one line in the chat: the group number and name (for a subagent without a group `fix: <what>`, for the end run `own tests`, for a full suite the developer asked for `full suite`), the tasks done, the model it ran on, and whether the tests pass or which fail.
 
 #### Scenario: Group finished, tests pass
 - **WHEN** the subagent of group 2 "Order API" finishes tasks 2.1 to 2.4 on `sonnet` and its tests pass
 - **THEN** the chat shows one line naming group 2 "Order API", tasks 2.1 to 2.4, `sonnet` and that its tests pass
 
+#### Scenario: End run finished
+- **WHEN** the main agent's end run of the change's own test files finishes and every test passes
+- **THEN** the chat shows one line starting with `own tests`, naming the main chat's model and that every test passes
+
 #### Scenario: Full-suite subagent finished
-- **WHEN** the main agent's full-suite run finishes and every test passes
+- **WHEN** a full-suite run the developer asked for finishes in the main agent and every test passes
 - **THEN** the chat shows one line starting with `full suite`, naming the main chat's model and that every test passes
 
 #### Scenario: Group finished, tests fail
@@ -249,7 +254,7 @@ The model of the subagents that do task groups and collision fixes SHALL be the 
 
 #### Scenario: Full-suite subagent ignores the setting
 - **GIVEN** `openspec/config.yaml` has `x-sdd-kit-subagent-model: sonnet`
-- **WHEN** the main agent starts the full-suite subagent at the end of apply
+- **WHEN** the main agent starts the fix subagent of a failing run of the change's own tests at the end of apply
 - **THEN** that subagent runs on the main chat's model
 
 #### Scenario: Kit update keeps the setting
@@ -283,13 +288,13 @@ In a meta-repository change, groups that name different repositories SHALL NOT r
 - **WHEN** the main agent runs apply
 - **THEN** their subagents run one after another
 
-### Requirement: Full suite at the end is run by the main agent
-At the end of apply the main agent SHALL run the project's full test suite and quality checks itself. When a command fails, it SHALL hand the fix, with the failing output, to one subagent and run the failed commands again after it ends; at most two fix attempts, then it SHALL stop and show the developer the failures. It SHALL report the commands and their result to the developer.
+### Requirement: The change's own tests at the end are run by the main agent
+At the end of apply the main agent SHALL run the change's own test files and the project's quality checks itself. When a command fails, it SHALL hand the fix, with the failing output, to one subagent and run the failed commands again after it ends; at most two fix attempts, then it SHALL stop and show the developer the failures. It SHALL report the commands and their result to the developer.
 
 #### Scenario: End-of-apply suite passes
 - **GIVEN** the installed kit
 - **WHEN** the section "The final group" of `openspec/protocols/subagents.md` is read
-- **THEN** it says that the main agent runs the project's full test suite and quality checks itself and starts no subagent when they pass
+- **THEN** it says that the main agent runs the change's own test files and the quality checks itself and starts no subagent when they pass
 
 #### Scenario: End-of-apply suite fails
 - **GIVEN** the installed kit
@@ -299,4 +304,4 @@ At the end of apply the main agent SHALL run the project's full test suite and q
 #### Scenario: Testing protocol agrees
 - **GIVEN** the installed kit
 - **WHEN** the section on the end of apply of `openspec/protocols/testing.md` is read
-- **THEN** it says that on a change stamped 0.5.0 or later the main agent runs the full suite and the fixes run in subagents
+- **THEN** it says that on a change stamped 0.5.0 or later the main agent runs the change's own test files and the fixes run in subagents

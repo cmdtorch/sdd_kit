@@ -59,8 +59,8 @@ The meta-repository protocol SHALL tell the agent to ask the developer once when
 - **WHEN** the kit block of `openspec/config.yaml` is read
 - **THEN** it says to follow `openspec/protocols/metarepo.md` when `openspec/clones` exists
 
-### Requirement: The full suite runs per touched repository
-At the end of apply the agent SHALL run the full suite and quality checks in every repository a task group names, with its own commands. `apply-report.md` SHALL have a section `## Repository: <name>` for each, holding at least one `Command:` line and one `Result:` line. A missing, repeated or incomplete section SHALL be a check error and block the archive; a section for another repository is allowed. The result is not judged.
+### Requirement: The change's own tests run per touched repository
+At the end of apply the agent SHALL run the change's own test files and the quality checks in every repository a task group names with its own commands, never its full suite unless asked. `apply-report.md` SHALL have a section `## Repository: <name>` for each, holding at least one `Command:` line and one `Result:` line. A missing, repeated or incomplete section SHALL be a check error and block the archive; a section for another repository is allowed. The result is not judged.
 
 #### Scenario: Report with a section per repository
 - **GIVEN** a change whose task groups name `backend` and `frontend`, and `apply-report.md` with the sections `## Repository: backend` and `## Repository: frontend`, each with a `Command:` and a `Result:` line

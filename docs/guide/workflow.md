@@ -79,7 +79,7 @@ proposal → Technical round → specs → spec review → digest → design →
 **Right after the Main round** (changes started on kit 0.7.0 or later), before the proposal:
 
 - **Project files.** When the project has no `openspec/test-commands.md` (how to run one test file, only the
-  failed tests and the full suite, each with an optional duration) or no `openspec/project-tools`, the agent shows
+  failed tests and, optionally, the full suite, each with an optional duration) or no `openspec/project-tools`, the agent shows
   drafts of the missing ones from your README, CLAUDE.md, Makefile, package scripts and CI configuration, in one
   message, and waits. Confirm, correct (for example "the full suite needs `--reuse-db` and takes about 12
   minutes") or decline; a declined file gets the single line `none` and is never proposed again. The agent runs
@@ -122,7 +122,8 @@ proposal → Technical round → specs → spec review → digest → design →
   `manual` row needs a reason that starts with `cannot be automated:` or `dangerous:` (money, many users or
   records at once, irreversible changes). A dangerous scenario is tested automatically and checked by hand in
   addition.
-- **tasks** — each group starts with its failing tests; the final group runs the test review and the full suite.
+- **tasks** — each group starts with its failing tests; the final group runs the test review and the change's own
+  tests.
 
 At the end the agent says that apply can start and recommends `/clear` or a new chat before `/openspec-apply-change`: apply
 works from the artifacts, not from the planning conversation. It does not start apply itself.
@@ -238,13 +239,22 @@ Screenshots stay in git with the change and are archived with it.
 ```
 
 Start apply after `/clear` or in a new chat: it works from the artifacts, and a planning conversation only fills
-its context. After planning, apply runs on its own (`openspec/protocols/apply.md`): every task, the test review, the full
-suite and the E2E stage, without asking you anything. The agent stops only on a decision that belongs to you: a
+its context. After planning, apply runs on its own (`openspec/protocols/apply.md`): every task, the test review, the
+change's own tests and the E2E stage, without asking you anything. The agent stops only on a decision that belongs to you: a
 requirement gap, a test that still fails after two fix attempts, an environment that does not start the
 application the way the project describes, an action outside the project or a weaker test (both need your
 consent), a situation the plan does not cover, and the consent list at the end. In a stop it may suggest
 options, but carries out none until you choose. When a stop concerns one test, it first finishes the tasks that
 do not depend on it.
+
+**Only the change's own tests.** On every change, also one started on an older kit, apply runs only the change's
+own test files: the ones it creates or changes and the existing test files of the code it changes, each with the
+one-file command of `openspec/test-commands.md`, never a folder of tests or the full suite. After the last task
+group the agent runs all of them once, with the quality checks; after a fix only the failing files run again. The
+full suite runs only when you ask for it: the agent first says how long it takes (the duration of the `Full suite`
+line, or that none is written). Its absence never blocks apply or the archive; your CI still runs it. The
+`test-run-guard` hook blocks the full suite inside an implementation subagent and a long full suite started in the
+foreground.
 
 **Start check.** When the verification plan says `Running application: yes` and the check did not already pass
 right after the Main round, the agent first starts the application with the project's own commands and requests
@@ -275,8 +285,9 @@ Requirement gaps found while coding go into the *Apply round*; the agent asks in
 1. The **test-reviewer** subagent checks that every THEN is asserted, that assertions are specific, and that error
    scenarios assert the error. The agent fixes blocker and major findings, in at most two rounds. What remains goes
    to you: write your decision under `## Human decision` in `reviews/test-review.md`.
-2. The agent runs the project's **full test suite and quality checks** and fixes what fails. It never weakens a
-   test to get green; after two failed attempts it stops and asks you.
+2. The agent runs **the change's own test files and the quality checks** once, and fixes what fails; only the
+   failing files run again. It never weakens a test to get green; after two failed attempts it stops and asks you.
+   The full suite runs only when you ask for it, after the agent has said how long it takes.
 3. **The report**: the agent writes `apply-report.md` in the change. "Manual checks" lists every `manual` row and
    `manual` test case with steps, expected outcome and reason, dangerous ones first and marked "required before
    release"; QA performs them after the archive, they are never tasks. "Not verified automatically" lists the
@@ -306,8 +317,9 @@ After the last task the agent runs the stage (`openspec/protocols/e2e.md`) and r
    you), each tagged `@case` or `@scenario`. Tests create their own users and data; passwords stay out of git.
 4. It runs them only with `node openspec/tooling/bin/e2e-run.mjs --change <name>`, which records every run in
    `e2e-runs.json`, with two Playwright workers so the machine does not lag (set `E2E_WORKERS`, for example `4`
-   or `50%`, for another number), and never beside another test suite. While tests are fixed only the failing
-   ones run again, then one full run. A failing test gets at most three fix attempts, then it is yours to decide: fix, or accept the
+   or `50%`, for another number), and never beside another test suite. Every run passes only the change's E2E test
+   files, never the whole E2E folder, so the tests of other changes do not run. While tests are fixed only the
+   failing ones run again, then one run of the change's E2E files. A failing test gets at most three fix attempts, then it is yours to decide: fix, or accept the
    case with a reason (its test stays as a skipped test, and the case goes under "Not verified automatically" in
    `apply-report.md` with your acceptance).
 5. With screenshots in `sources/ui/`, it opens every screen at the screenshot's size and state and compares the two

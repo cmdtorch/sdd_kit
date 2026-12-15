@@ -18,10 +18,10 @@
 //   Reason: <why>
 //   Consent: "<the developer's words>" (developer, <date>)
 //   ## Repository: <name>                       meta-repository changes: one per repository of the task groups
-//   Command: <the full-suite command>          (`Command: none` when the repository has no tests)
+//   Command: <a command you ran>               the change's own test files and quality checks (`Command: none`: no tests)
 //   Result: <its result>                       (not judged)
 //   ## Subagent runs                            optional: one line per subagent run, never judged
-//   - <group | fix: <what> | full suite> — <tasks> — <model> — <test result>
+//   - <group | fix: <what> | own tests | full suite> — <tasks> — <model> — <test result>   (full suite: on request)
 // An empty section says "None.". Fenced code and HTML comments are ignored. The parser only reads;
 // check-apply-report judges the values.
 import { toLines, fenceMask, stripComments, fold } from './markdown.mjs';

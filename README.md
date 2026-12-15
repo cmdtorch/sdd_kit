@@ -39,7 +39,7 @@ project's own commands.
 flowchart LR
   Q[clarifications.md<br/>questions → answers → Looks correct] --> P[proposal] --> S[specs] --> C[test cases<br/>QA schemas only] --> D[design] --> V[verification-plan] --> T[tasks]
   T --> A[apply: TDD]
-  A --> R[test review] --> F[full test suite] --> E[E2E stage<br/>web apps]
+  A --> R[test review] --> F[the change's own tests] --> E[E2E stage<br/>web apps]
   E --> X[archive]
   S -. spec review .-> S
 ```
@@ -62,8 +62,8 @@ No other dependencies: the kit is plain Node.js.
 
 ```bash
 npm i -g @fission-ai/openspec@2.2.0
-npx github:cmdtorch/sdd_kit#v0.10.0 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.10.0 install             # asks for the questions language, nothing else
+npx github:cmdtorch/sdd_kit#v0.11.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.11.0 install             # asks for the questions language, nothing else
 git add -A && git commit -m "chore: install sdd-kit 0.6.1"
 ```
 
@@ -82,7 +82,7 @@ Make sure `CLAUDE.md` or the README of your project says how to run the tests an
 /openspec-new-change <change-name>  start a feature (schema clarify) and its first question round
 /openspec-continue-change           next artifact (each one starts with its own question round)
 /sdd:clarify                        continue or add questions for the current stage
-/openspec-apply-change              implement with TDD; finish with the test review and the full suite
+/openspec-apply-change              implement with TDD; finish with the test review and the change's own tests
 openspec archive <change>           when everything is done (the archive gate checks)
 ```
 

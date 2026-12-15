@@ -333,6 +333,57 @@ describe('tasks instruction: group plan lines (no CLI needed)', () => {
       assert.match(tasksInstruction(schema), /The final group depends on every other group: in a `tasks\.md` with groups 1 to 4 it has `Depends on: 1, 2, 3`/, schema);
     }
   });
+
+  // @scenario workflow/task-groups :: Final group names no full suite
+  test("the final group runs the change's own test files and the quality checks and names no full-suite run", () => {
+    for (const schema of KIT_SCHEMAS) {
+      const t = tasksInstruction(schema);
+      assert.match(t, /The final group is integration only - no new behaviour: run the change's own test files and the quality checks and fix what fails/, schema);
+      assert.doesNotMatch(t, /full (test )?suite/i, schema);
+    }
+  });
+});
+
+describe("apply instruction: the change's own tests, the full suite only on request (no CLI needed)", () => {
+  // @scenario workflow/autonomous-apply :: Planning complete, nothing blocks
+  test("apply runs to the end through the run of the change's own tests, not the full suite", () => {
+    for (const schema of KIT_SCHEMAS) {
+      const a = applyInstruction(schema);
+      assert.match(a, /Run to the end - every task, the test review, the run of the change's own tests and the E2E stage - without a question to the developer/, schema);
+      assert.doesNotMatch(a, /the test review, the full suite and the E2E stage/, schema);
+    }
+  });
+
+  // @scenario workflow/test-runs :: Group runs its two test files
+  test("task groups run only the change's own test files, each with the one-file command", () => {
+    for (const schema of KIT_SCHEMAS) {
+      const a = applyInstruction(schema);
+      assert.match(a, /Run only the change's own test files, each with the one-file command of `openspec\/test-commands\.md`; never a folder of tests or the full suite/, schema);
+      assert.doesNotMatch(a, /Run tests scoped to the work; the full suite runs at the end/, schema);
+    }
+  });
+
+  // @scenario workflow/test-runs :: Apply ends without the full suite
+  test("the end of apply is one run of the change's own test files and the quality checks; the full suite only on request", () => {
+    for (const schema of KIT_SCHEMAS) {
+      const a = applyInstruction(schema);
+      assert.match(a, /At the end run the change's own test files once, each with the one-file command, and the quality checks \(testing\.md section 6\); after a fix run again only the failing files\./, schema);
+      assert.match(a, /The full suite runs only when the developer asks for it: say how long it takes before you start it; its absence never blocks apply or the archive\./, schema);
+      assert.doesNotMatch(a, /At the end run the project's full test suite/, schema);
+    }
+  });
+});
+
+describe("apply instruction: the E2E runs pass only the change's E2E test files (no CLI needed)", () => {
+  // @scenario e2e/tests :: Protocol forbids a run of the whole folder
+  test("the E2E sentence of every schema passes only the change's E2E test files after -- and never the whole E2E folder", () => {
+    for (const schema of KIT_SCHEMAS) {
+      const a = applyInstruction(schema);
+      assert.match(a, /`node openspec\/tooling\/bin\/e2e-run\.mjs --change <name> -- <files>`, with only the change's E2E test files after `--` and never the whole E2E test folder \(`openspec\/protocols\/e2e\.md` section 7\)/, schema);
+      // no run of the script with nothing after `--change <name>`
+      assert.doesNotMatch(a, /e2e-run\.mjs --change <name>`/, schema);
+    }
+  });
 });
 
 describe('apply instruction: subagent rules (no CLI needed)', () => {
