@@ -1,9 +1,11 @@
+# profiler/session-report Specification
+
 ## Purpose
 
 A maintainers' tool that reads the Claude Code session logs of one change and reports where its time and tokens
 went: stages, the kinds of time, subagents and waste, as a Markdown report and a JSON result.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The command
 The profiler SHALL run as `node profiler/profile.mjs report` with the options `--change <name>`, `--logs <folder>`, `--break-after <minutes>` and `--out <folder>`, and session log files as arguments. It needs a change name, files, or both. It SHALL exit with code 0 after a report and with code 1 on an error, which names its cause. It is never installed into a project.
@@ -51,6 +53,11 @@ Given a change name, the profiler SHALL cover every main session log in the logs
 
 #### Scenario: A longer change name is not a match
 - **GIVEN** a session that only edits files under `openspec/changes/add-export-v2/`
+- **WHEN** the profiler runs for the change `add-export`
+- **THEN** the session is not covered
+
+#### Scenario: Text written into a file is not a mention
+- **GIVEN** a session that writes a file whose text contains `openspec/changes/add-export/`, and touches no other path or command of that change
 - **WHEN** the profiler runs for the change `add-export`
 - **THEN** the session is not covered
 
@@ -167,7 +174,7 @@ The profiler SHALL give every moment of a counted part one kind of time, so the 
 - **THEN** 30 seconds count as API retries
 
 ### Requirement: Test and E2E runs
-The profiler SHALL count a shell command as an E2E run when it runs `e2e-run.mjs`, otherwise as a test run when it runs a common test runner (`npm test`, `npm run test`, `node --test`, `pytest`, `vitest`, `jest`, `playwright test`, `go test`, `cargo test`), and report the number and the time of each.
+The profiler SHALL count a shell command as an E2E run when one of its commands executes `e2e-run.mjs`, otherwise as a test run when one executes a common test runner (`npm`, `pnpm` or `yarn` `test`, `node --test`, `pytest`, `vitest`, `jest`, `playwright test`, `go test`, `cargo test`), also through `uv run` or `poetry run`, and report the number and the time of each.
 
 #### Scenario: E2E run
 - **GIVEN** a shell command `node openspec/tooling/bin/e2e-run.mjs --change add-export` that takes 5 minutes
@@ -178,6 +185,16 @@ The profiler SHALL count a shell command as an E2E run when it runs `e2e-run.mjs
 - **GIVEN** a shell command `cd backend && pytest tests/test_export.py` that takes 2 minutes
 - **WHEN** the profiler runs
 - **THEN** 2 minutes count as test runs
+
+#### Scenario: Package manager and wrapper runs
+- **GIVEN** the shell commands `pnpm test`, `yarn test`, `npm --prefix web test` and `uv run pytest`
+- **WHEN** the profiler runs
+- **THEN** each counts as a test run
+
+#### Scenario: A command that only names a runner
+- **GIVEN** the shell commands `sed -n 1,60p openspec/tooling/bin/e2e-run.mjs` and `grep -rn pytest docs/`, and a command whose here-document text contains `npm test`
+- **WHEN** the profiler runs
+- **THEN** none of them counts as an E2E run or a test run
 
 #### Scenario: Other command
 - **GIVEN** a shell command `git status`
@@ -368,7 +385,7 @@ The Markdown report and the JSON result SHALL hold only numbers, times, tool nam
 - **THEN** the report shows its first 120 characters followed by `…`
 
 ### Requirement: Secrets masked
-In every command it shows, in both outputs, the profiler SHALL mask before it cuts the command, replacing with `***`: the value after `Bearer ` or `Authorization:`; the value of an option or variable whose name contains `token`, `secret`, `password`, `passwd` or `key` (any case); a password in a URL; and values that start with `sk-`, `ghp_`, `gho_`, `github_pat_`, `xoxb-`, `xoxp-` or `AKIA`.
+In every command it shows, in both outputs, the profiler SHALL mask before it cuts the command, replacing with `***`: the value after `Bearer ` or `Authorization:`; the value of an option, variable or header whose name contains `token`, `secret`, `password`, `passwd` or `key` (any case); a password in a URL or after `-u user:`; and values that start with `sk-`, `ghp_`, `gho_`, `github_pat_`, `xoxb-`, `xoxp-` or `AKIA`.
 
 #### Scenario: Bearer header
 - **GIVEN** a shell command `curl -H "Authorization: Bearer abc123def456" https://x`
@@ -379,6 +396,11 @@ In every command it shows, in both outputs, the profiler SHALL mask before it cu
 - **GIVEN** the shell commands `SDD_HUB_TOKEN=t0k3n node a.mjs` and `mysql --password=pa55 db`
 - **WHEN** the profiler runs
 - **THEN** both outputs show `SDD_HUB_TOKEN=***` and `--password=***`
+
+#### Scenario: Key header and user password
+- **GIVEN** the shell commands `curl -H "x-api-key: abc777" https://x` and `curl -u user:s3cr3t https://x`
+- **WHEN** the profiler runs
+- **THEN** both outputs show `x-api-key: ***` and `-u user:***`, and neither `abc777` nor `s3cr3t`
 
 #### Scenario: Password in a URL
 - **GIVEN** a shell command `git clone https://user:pa55w0rd@example.com/r.git`

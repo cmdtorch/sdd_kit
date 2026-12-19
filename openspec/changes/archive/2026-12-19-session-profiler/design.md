@@ -55,7 +55,9 @@ intervals, because parallel tool calls and hooks inside a tool call would count 
 ### Human messages
 
 A user record is a human message when its content is text (not tool results), it has no `isMeta` flag, and its text
-does not start with `Stop hook feedback:` or a `<system-reminder>`, `<command-name>` or `<local-command-` tag [Q5].
+does not start with `Stop hook feedback:`, `[Request interrupted` or a `<system-reminder>`, `<command-name>`,
+`<command-message>`, `<task-notification>` or `<local-command-` tag, and is not a compact summary
+(`isCompactSummary: true`) [Q5]. The extra prefixes were found in real logs during apply.
 
 ### Change matching
 
@@ -64,6 +66,15 @@ A regular expression built from the escaped change name matches `openspec/change
 `--change[ =]["']?<name>` followed by a quote, whitespace or the end. It is applied to the JSON text of every tool
 call's input, and to a Skill call's arguments [Q3]. The counted part runs from the first to the last matching record;
 other change names are found inside it with the same pattern for any name [Q12].
+
+### Commands and written text
+
+A shell command is split into simple commands at `&&`, `||`, `;`, `|` and new lines, with here-document bodies
+removed; a simple command runs a program after leading variable assignments and wrappers (`cd <dir>` as its own
+command, `env`, `timeout <n>`, `npx`). `e2e-run.mjs` counts only as the script `node` runs; a test runner only as the
+program, or `npm test` / `npm run test`, `node --test`, `python -m pytest`. Change matching ignores the text a tool
+writes into a file (`content`, `old_string`, `new_string`, `edits`) and matches only paths, commands, arguments and
+prompts. Both rules were found on real logs during apply [Q3][Q15].
 
 ### Stages
 
@@ -101,6 +112,14 @@ commands and a note to profile a feature before and after a release, and `docs/d
   repeats; the examples let a maintainer check them [Q7].
 - [Two sessions at the same time are added up] → the elapsed time is effort, not calendar time; the report lists each
   session's part so the calendar span is visible [Q12].
+
+- [Parallel tool calls of one model call share one context growth; each of them is listed with the whole growth]
+  → the context-growth list can show one growth several times; its examples name the calls so a maintainer sees it
+  [Q7].
+
+- [A session that runs the profiler with `--change X` counts as a session of X, because the argument names the
+  change] → profile from a session that does not work on the profiled change; the report's session list shows such
+  a session [Q3].
 
 ## Assumptions & Open Questions
 

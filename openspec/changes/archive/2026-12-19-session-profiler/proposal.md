@@ -43,7 +43,7 @@ None.
 
 - New folder `profiler/` at the repository root with a command-line script and its library, in plain Node.js without
   dependencies, like the rest of the repository's tooling [Q2].
-- New tests in `tests/` and synthetic session logs in `fixtures/`; `CLAUDE.md` and `CONTRIBUTING.md` name the tool
+- New tests in `tests/` that build synthetic session logs with a helper in `tests/helpers/`; `CLAUDE.md` and `CONTRIBUTING.md` name the tool
   [Q2].
 - No file of `kit/` or `installer/` changes, so projects and `docs/how-it-works.md` are not affected [Q2][Q11].
 

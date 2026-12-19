@@ -13,6 +13,7 @@
 | profiler/session-report | Sessions of a change | Archived folder counts | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Sessions of a change | A command with the change name | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Sessions of a change | A longer change name is not a match | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
+| profiler/session-report | Sessions of a change | Text written into a file is not a mention | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Sessions of a change | No session found | integration | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Sessions of a change | Default logs folder | integration | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Named session files | Two named files | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
@@ -34,6 +35,8 @@
 | profiler/session-report | Kinds of time | Failed API request | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Test and E2E runs | E2E run | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Test and E2E runs | Test run | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
+| profiler/session-report | Test and E2E runs | Package manager and wrapper runs | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
+| profiler/session-report | Test and E2E runs | A command that only names a runner | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Test and E2E runs | Other command | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Waiting for a human and breaks | Short pause | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Waiting for a human and breaks | Pause of exactly the threshold | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
@@ -69,6 +72,7 @@
 | profiler/session-report | What a report may contain | Long command cut | unit | no | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Secrets masked | Bearer header | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Secrets masked | Named variable and option | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
+| profiler/session-report | Secrets masked | Key header and user password | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Secrets masked | Password in a URL | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Secrets masked | Secret at the cut | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |
 | profiler/session-report | Secrets masked | Known key prefix | unit | yes | synthetic session logs written by `tests/helpers/session-log.mjs` in a temporary folder | — |

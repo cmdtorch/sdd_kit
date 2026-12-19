@@ -5,6 +5,11 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## Unreleased
+
+- The repository has a maintainers' session profiler, `profiler/profile.mjs` (`report` and `compare`, see
+  `CONTRIBUTING.md`, "Profiling a change"). It is not shipped in the kit: nothing changes in an installed project.
+
 ## 0.11.0 — 2026-12-15
 
 Apply runs only the change's own tests. At the end of apply the kit used to run the project's full test suite; in a
