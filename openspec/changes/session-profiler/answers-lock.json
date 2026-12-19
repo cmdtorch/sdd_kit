@@ -1,0 +1,105 @@
+{
+  "artifacts": {
+    "proposal": {
+      "hash": "8583dd8c55371aaa9089a24469095f6fd690527d2f91f1f8a51acfc125e239fe",
+      "rounds": {
+        "Main": "46077161101c54426493fc9249cba42fde2e05c1501003f17c830b51daa91eed"
+      },
+      "answers": {
+        "Q1": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+        "Q2": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q3": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q4": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q5": "ac985e1c29b03c423bbebca1e294c7fc53d6a220ff2f472bf8f2923ff60a4d8b",
+        "Q6": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q7": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q8": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q9": "4a466d7d67e5b30dd3bc7dce8f8ff694e288b5e5ab8a42240345f1e1aedd7b93",
+        "Q10": "6c97403df3745099f2acb2500694da7f96b62302caa463169a2f17f65d5fec6b",
+        "Q11": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd"
+      },
+      "revision": 1
+    },
+    "specs": {
+      "hash": "76fc23d0d00a5aa15e3124be1b7b87a33bd3bed5487f13a65dc84750f74dd3e5",
+      "rounds": {
+        "Main": "46077161101c54426493fc9249cba42fde2e05c1501003f17c830b51daa91eed",
+        "Technical": "89581e684a567f1162dcd6ae27feb05a4e2cd138febad7ff1cc8c2fdf020f39e"
+      },
+      "answers": {
+        "Q1": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+        "Q2": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q3": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q4": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q5": "ac985e1c29b03c423bbebca1e294c7fc53d6a220ff2f472bf8f2923ff60a4d8b",
+        "Q6": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q7": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q8": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q9": "4a466d7d67e5b30dd3bc7dce8f8ff694e288b5e5ab8a42240345f1e1aedd7b93",
+        "Q10": "6c97403df3745099f2acb2500694da7f96b62302caa463169a2f17f65d5fec6b",
+        "Q11": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q12": "4a3ca9305ea2b637d99cd52c23a3cdea2faaf68f844950edc296f593652f0c95",
+        "Q13": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q14": "e643b83dc028fc8be41624814bb8144bbfd4fa54e88a7d5cafe2b0ff6b2ac362",
+        "Q15": "61726f8e9f91b4ff51873e250eed20faba415f293b8a019c32ce8b381c8bbea9",
+        "Q16": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q17": "3ff82fb84e4e415fad4c0dba8052b1f2ea69bc20d87853c8b79a6c6038be9b72"
+      },
+      "revision": 2
+    },
+    "design": {
+      "hash": "76fc23d0d00a5aa15e3124be1b7b87a33bd3bed5487f13a65dc84750f74dd3e5",
+      "rounds": {
+        "Main": "46077161101c54426493fc9249cba42fde2e05c1501003f17c830b51daa91eed",
+        "Technical": "89581e684a567f1162dcd6ae27feb05a4e2cd138febad7ff1cc8c2fdf020f39e"
+      },
+      "answers": {
+        "Q1": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+        "Q2": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q3": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q4": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q5": "ac985e1c29b03c423bbebca1e294c7fc53d6a220ff2f472bf8f2923ff60a4d8b",
+        "Q6": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q7": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q8": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q9": "4a466d7d67e5b30dd3bc7dce8f8ff694e288b5e5ab8a42240345f1e1aedd7b93",
+        "Q10": "6c97403df3745099f2acb2500694da7f96b62302caa463169a2f17f65d5fec6b",
+        "Q11": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q12": "4a3ca9305ea2b637d99cd52c23a3cdea2faaf68f844950edc296f593652f0c95",
+        "Q13": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q14": "e643b83dc028fc8be41624814bb8144bbfd4fa54e88a7d5cafe2b0ff6b2ac362",
+        "Q15": "61726f8e9f91b4ff51873e250eed20faba415f293b8a019c32ce8b381c8bbea9",
+        "Q16": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q17": "3ff82fb84e4e415fad4c0dba8052b1f2ea69bc20d87853c8b79a6c6038be9b72"
+      },
+      "revision": 1
+    },
+    "tasks": {
+      "hash": "76fc23d0d00a5aa15e3124be1b7b87a33bd3bed5487f13a65dc84750f74dd3e5",
+      "rounds": {
+        "Main": "46077161101c54426493fc9249cba42fde2e05c1501003f17c830b51daa91eed",
+        "Technical": "89581e684a567f1162dcd6ae27feb05a4e2cd138febad7ff1cc8c2fdf020f39e"
+      },
+      "answers": {
+        "Q1": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+        "Q2": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q3": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q4": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q5": "ac985e1c29b03c423bbebca1e294c7fc53d6a220ff2f472bf8f2923ff60a4d8b",
+        "Q6": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q7": "894a203b40611a855c50a4d5b22d2bac3f9e6a1fcb0e6481040b2816ccb1905a",
+        "Q8": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q9": "4a466d7d67e5b30dd3bc7dce8f8ff694e288b5e5ab8a42240345f1e1aedd7b93",
+        "Q10": "6c97403df3745099f2acb2500694da7f96b62302caa463169a2f17f65d5fec6b",
+        "Q11": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q12": "4a3ca9305ea2b637d99cd52c23a3cdea2faaf68f844950edc296f593652f0c95",
+        "Q13": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q14": "e643b83dc028fc8be41624814bb8144bbfd4fa54e88a7d5cafe2b0ff6b2ac362",
+        "Q15": "61726f8e9f91b4ff51873e250eed20faba415f293b8a019c32ce8b381c8bbea9",
+        "Q16": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q17": "3ff82fb84e4e415fad4c0dba8052b1f2ea69bc20d87853c8b79a6c6038be9b72"
+      },
+      "revision": 1
+    }
+  }
+}
