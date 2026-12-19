@@ -5,6 +5,16 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## Unreleased
+
+- The repository has a maintainers' session profiler, `profiler/profile.mjs` (`report` and `compare`, see
+  `CONTRIBUTING.md`, "Profiling a change"). It is not shipped in the kit: nothing changes in an installed project.
+- The profiler counts the wait for an answer to the agent's question tool (`AskUserQuestion`) as waiting for a human
+  or a break, not as tool time.
+- The profiler counts the pause until a task notification as the new kind `background`, counts task-runner tasks
+  named with `test` (`mise run be:test`, `make test`) as test runs, takes a project's own test command with
+  `--test-command <prefix>` (repeatable), and follows symbolic links to project folders in the logs folder.
+
 ## 0.11.0 — 2026-12-15
 
 Apply runs only the change's own tests. At the end of apply the kit used to run the project's full test suite; in a
