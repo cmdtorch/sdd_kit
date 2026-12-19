@@ -9,7 +9,7 @@
 //       "playwrightMs": 58900,                         the run time of the report (stats.duration, rounded), when it has one
 //       "tests": [ { "file": "e2e/export.spec.ts",     project-relative
 //                    "title": "export › two sales", "line": 12,
-//                    "refs": { "cases": [{capability, name}], "scenarios": [{capability, scenario}] },
+//                    "refs": { "scenarios": [{capability, scenario}] },
 //                    "status": "passed" | "failed" | "skipped",
 //                    "durationMs": 1200 } ],             the sum of its results' durations, 0 without results
 //       "appState": "<sha256>",                        the project files outside openspec/ and the test folder
@@ -172,7 +172,7 @@ export function parsePlaywrightReport(report, { root, cwd }) {
   return { retries, tests };
 }
 
-/** Adds the @case / @scenario references read above each test's line in its file. */
+/** Adds the @scenario references read above each test's line in its file. */
 export function withRefs(root, tests) {
   const contents = new Map();
   return tests.map((t) => {
@@ -184,7 +184,7 @@ export function withRefs(root, tests) {
       }
     }
     const content = contents.get(t.file);
-    const refs = content === null || !t.line ? { cases: [], scenarios: [] } : refsAbove(content, t.line);
+    const refs = content === null || !t.line ? { scenarios: [] } : refsAbove(content, t.line);
     return { file: t.file, title: t.title, line: t.line, refs, status: t.status, durationMs: t.durationMs };
   });
 }

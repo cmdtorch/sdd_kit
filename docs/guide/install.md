@@ -18,8 +18,8 @@ suite, lint and type checks).
 ## Installing into a repository (once, by the team lead)
 
 ```bash
-npx github:cmdtorch/sdd_kit#v0.11.0 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.11.0 install
+npx github:cmdtorch/sdd_kit#v0.12.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.12.0 install
 ```
 
 Always name a release tag (`#v0.5.0`): without one, npx installs whatever is on `main`. Releases and their notes:
@@ -152,6 +152,20 @@ npx github:cmdtorch/sdd_kit#v<version> status      # version, edited files, hook
 - The `sdd-hub` entry of `.mcp.json` is added again if it was deleted; your own servers stay as they are.
 - Read the [changelog](../../CHANGELOG.md) before a MAJOR update.
 
+### Upgrading to kit 0.12.0 (test-case schemas removed)
+
+Kit 0.12.0 removes the schemas `clarify-ai-qa` and `clarify-qa`. Before it writes anything, `update` reads the
+`schema:` line of every active change (the folders of `openspec/changes/` except `archive/`). When a change uses a
+removed schema, `update` names it, changes nothing and exits with an error, also with `--yes`. For each change it
+names:
+
+1. Archive the change first with the kit version you have, or
+2. Switch it to `clarify`: write `schema: clarify` in `openspec/changes/<change>/.openspec.yaml` and delete its
+   `test-cases.md`.
+
+Then run `update` again. Archived changes with a `test-cases.md` and tests with `@case` lines stay as they are;
+the kit no longer reads them.
+
 ### Upgrading from kit 0.7.0 (OpenSpec 1.x)
 
 Kit 0.8.0 is pinned to OpenSpec 2.2.0 and needs Node 22.12 or newer. OpenSpec 2 has no commands in
@@ -197,6 +211,7 @@ npx github:cmdtorch/sdd_kit#v<version> uninstall
 | check-traceability: "marker names unknown scenario" in docs or sample code | list those paths in `openspec/markers-ignore`, one pattern per line (`docs/`, `**/examples`) |
 | doctor: "the Hub MCP server sdd-hub is not registered" | `.mcp.json` lost the entry, or is missing; run the kit `update`. If `.mcp.json` is not valid JSON, fix it first |
 | doctor: "hub: Hub could not be reached" or "rejected the token" | check `SDD_HUB_URL` and `SDD_HUB_TOKEN`; until then the hooks skip the Hub and the tools answer with an error |
+| update: "the update stopped: active changes use a test-case schema …" | archive each named change first, or switch it to `clarify` and delete its `test-cases.md` (see [Upgrading to kit 0.12.0](#upgrading-to-kit-0120-test-case-schemas-removed)), then run `update` again |
 | doctor: "kit files edited" | intended edits stay yours. Otherwise `update --force` restores them, with backups |
 | "answers-gate: … belongs to the OpenSpec of the clone …" | a clone's own `openspec/` is not edited from the meta-repository root. Start a session in the clone to work on it |
 | "check-tasks: task group … names no repository" | meta-repository change: start each task group heading with its repository, `## 2. [backend] Order API` |

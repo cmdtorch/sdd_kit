@@ -86,4 +86,16 @@ describe('hub/answers: after a pull', () => {
     assert.match(hub(), /A pulled answer that changes an answer an artifact was already written from is a changed answer \(`openspec\/protocols\/planning\.md` §7\)/);
     assert.match(hub(), /reset the summary answer of a round confirmed with `Looks correct`/);
   });
+
+  // @scenario hub/answers :: Changed answer in a confirmed old round
+  test('only a change stamped below 0.6.0 or unstamped keeps the summary confirmation that a pull resets', () => {
+    assert.match(hub(), /On a change that keeps the summary confirmation \(stamped below 0\.6\.0 or unstamped\) the pull itself may reset the summary answer of a round confirmed with `Looks correct` to blank/);
+  });
+});
+
+describe('hub/upload: which changes are uploaded', () => {
+  // @scenario hub/upload :: Clarify change with questions
+  test('the hook uploads every active change on the clarify schema with a clarifications.md', () => {
+    assert.match(hub(), /At the end of each turn a hook uploads every active change on the `clarify` schema with a `clarifications\.md` whose files changed/);
+  });
 });

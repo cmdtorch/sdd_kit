@@ -20,8 +20,6 @@ import { skillDrift, openspecCliVersion, SKILLS_FIX, SKILLS_CHECK_COMMAND } from
 export const ARTIFACT_ORDER = {
   clarify: ['clarifications', 'proposal', 'specs', 'design', 'verification-plan', 'tasks'],
   lean: ['proposal', 'specs', 'verification-plan', 'tasks'],
-  'clarify-ai-qa': ['clarifications', 'proposal', 'specs', 'test-cases', 'design', 'verification-plan', 'tasks'],
-  'clarify-qa': ['clarifications', 'proposal', 'specs', 'test-cases', 'design', 'verification-plan', 'tasks'],
 };
 
 function exists(dir, id) {
@@ -76,7 +74,7 @@ export function sessionContext(root) {
   let otherChanges = 0;
   for (const name of listChanges(root)) {
     const schema = changeSchema(root, name);
-    if (isKitSchema(schema)) kitChanges.push(changeLine(root, name, schema));
+    if (isKitSchema(schema) && ARTIFACT_ORDER[schema]) kitChanges.push(changeLine(root, name, schema));
     else otherChanges++;
   }
   if (kitChanges.length) {

@@ -26,6 +26,9 @@
 //   8. meta-repository (openspec/protocols/metarepo.md): `--metarepo [<entries>]`, or the answers in a terminal
 //      (install only, never update), merge clone entries into `openspec/clones`. That list is a project file
 //      outside the kit manifest: update and uninstall never change it, and nothing is written inside a clone.
+//   9. `update` only, before any question and any write: an active change on a removed test-case schema
+//      (clarify-ai-qa, clarify-qa) stops it with exit code 1, also with --yes; the message names each such change
+//      and says how to go on (archive it, or switch it to clarify and delete its test-cases.md)
 // Everything is planned and validated first; nothing is written when a step cannot be done safely.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync, readdirSync, rmdirSync, statSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -294,9 +297,48 @@ export function activeChangesMessage(names) {
   ].join('\n  ');
 }
 
+/** The test-case schemas removed in kit 0.12.0: a change on one of them has no schema after the update. */
+export const REMOVED_SCHEMAS = ['clarify-ai-qa', 'clarify-qa'];
+
+/**
+ * The active changes (every folder of `openspec/changes/` except `archive/`) whose `.openspec.yaml` names a removed
+ * schema, as { name, schema }. A change without a readable `schema:` line is skipped.
+ */
+export function changesOnRemovedSchemas(root) {
+  const dir = join(root, 'openspec', 'changes');
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!e.isDirectory() || e.name === 'archive') continue;
+    let text;
+    try {
+      text = readFileSync(join(dir, e.name, '.openspec.yaml'), 'utf8');
+    } catch {
+      continue;
+    }
+    const schema = text.match(/^schema:\s*["']?([^"'\s#]+)["']?\s*(?:#.*)?$/m)?.[1];
+    if (REMOVED_SCHEMAS.includes(schema)) out.push({ name: e.name, schema });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The message of an update stopped by changes on a removed schema. */
+export function removedSchemasMessage(changes) {
+  return [
+    `the update stopped: active changes use a test-case schema that this kit no longer has: ${changes.map((c) => `${c.name} (${c.schema})`).join(', ')}.`,
+    'For each of them, archive it first, or switch it to `clarify` (schema: clarify in its .openspec.yaml) and delete its test-cases.md.',
+    'Then run the update again. Nothing was changed.',
+  ].join('\n  ');
+}
+
 export async function install(opts) {
   const root = resolve(opts.target || process.cwd());
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new InstallError(`target ${root} is not a directory`);
+  // the update guard: before any question and any write, with or without --yes (install is not guarded)
+  if (opts.command === 'update') {
+    const stopped = changesOnRemovedSchemas(root);
+    if (stopped.length) throw new InstallError(removedSchemasMessage(stopped));
+  }
   const kitDir = opts.kitDir || join(HERE, '..', 'kit');
   const k = kitPaths(kitDir);
   const kit = JSON.parse(readFileSync(k.kitJson, 'utf8'));

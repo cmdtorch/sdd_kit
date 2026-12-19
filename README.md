@@ -23,8 +23,6 @@ That means bugs for manual QA and rework. sdd-kit puts a structured, checked pro
 
 New in 0.4 (**beta**, see [the changelog](CHANGELOG.md)):
 
-- **Test cases before code** (`clarify-ai-qa`, `clarify-qa`): Gherkin test cases after the specs, reviewed by an AI
-  QA reviewer and, on `clarify-qa`, by a human QA.
 - **UI screenshots as sources:** mockups in `sources/ui/` become requirements; the agent asks about every gap
   between the screens and the text.
 - **E2E stage:** Playwright tests for web applications, run and recorded by the kit.
@@ -37,7 +35,7 @@ project's own commands.
 
 ```mermaid
 flowchart LR
-  Q[clarifications.md<br/>questions → answers → Looks correct] --> P[proposal] --> S[specs] --> C[test cases<br/>QA schemas only] --> D[design] --> V[verification-plan] --> T[tasks]
+  Q[clarifications.md<br/>questions → answers → Looks correct] --> P[proposal] --> S[specs] --> D[design] --> V[verification-plan] --> T[tasks]
   T --> A[apply: TDD]
   A --> R[test review] --> F[the change's own tests] --> E[E2E stage<br/>web apps]
   E --> X[archive]
@@ -62,8 +60,8 @@ No other dependencies: the kit is plain Node.js.
 
 ```bash
 npm i -g @fission-ai/openspec@2.2.0
-npx github:cmdtorch/sdd_kit#v0.11.0 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.11.0 install             # asks for the questions language, nothing else
+npx github:cmdtorch/sdd_kit#v0.12.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.12.0 install             # asks for the questions language, nothing else
 git add -A && git commit -m "chore: install sdd-kit 0.6.1"
 ```
 
@@ -88,9 +86,9 @@ openspec archive <change>           when everything is done (the archive gate ch
 
 The walkthrough, including small changes (`lean`), is in [docs/guide/workflow.md](docs/guide/workflow.md).
 
-Schemas: `clarify` (default, features), `lean` (small, clear changes), and the **beta** test-case schemas
-`clarify-ai-qa` and `clarify-qa`; when a change names none, the agent asks. UI screenshots, the E2E stage,
-autonomous apply and meta-repositories are **beta** too: they may still change after the pilots.
+Schemas: `clarify` (default, features) and `lean` (small, clear changes); when a change names none, the agent
+asks. The test-case schemas `clarify-ai-qa` and `clarify-qa` were removed in 0.12.0. UI screenshots, the E2E stage,
+autonomous apply and meta-repositories are **beta**: they may still change after the pilots.
 
 Useful commands in a project:
 
@@ -105,12 +103,12 @@ Useful commands in a project:
 
 | Path | What |
 |---|---|
-| `openspec/protocols/` | the rules the agent follows: questions, grounding, testing, reviews, test cases, UI screenshots, E2E, apply, meta-repositories |
-| `openspec/schemas/` | the kit workflows `clarify`, `clarify-ai-qa`, `clarify-qa`, `lean`, forked from OpenSpec's `spec-driven` |
+| `openspec/protocols/` | the rules the agent follows: questions, grounding, testing, reviews, UI screenshots, E2E, apply, meta-repositories |
+| `openspec/schemas/` | the kit workflows `clarify` and `lean`, forked from OpenSpec's `spec-driven` |
 | `openspec/tooling/` | checks, hooks and tools (Node.js scripts, no dependencies) |
 | `openspec/config.yaml` | a marked kit block in `context`; `clarify` becomes the default schema |
 | `.claude/settings.json` | the kit hooks and read-only permissions, merged with yours |
-| `.claude/agents/`, `.claude/commands/sdd/` | the spec, test and test-case reviewers, `/sdd:clarify` |
+| `.claude/agents/`, `.claude/commands/sdd/` | the spec and test reviewers, the task implementer and the change verifier, `/sdd:clarify`, `/sdd:e2e-prune` |
 | `.agents/skills/openspec*/`, `.claude/skills/openspec*` | the OpenSpec skills of the kit profile (`/openspec-new-change`, …): one copy, and links to it for Claude Code |
 
 The installer keeps a hash manifest: updates never overwrite files you edited, and `uninstall` restores

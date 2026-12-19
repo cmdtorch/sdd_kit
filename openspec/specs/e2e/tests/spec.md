@@ -1,37 +1,9 @@
 # e2e/tests Specification
 
 ## Purpose
-Defines the E2E tests of a change: which cases or scenarios get one, how Playwright and the application are set up, where the test data comes from, how each test stays tied to its case, and how failing tests are fixed or accepted.
+Defines the E2E tests of a change: which listed scenarios get one, how Playwright and the application are set up, where the test data comes from, how each test stays tied to its scenario, and how failing tests are fixed or accepted.
 
 ## Requirements
-
-### Requirement: Every e2e case gets an E2E test
-On `clarify-ai-qa` and `clarify-qa`, every test case labelled `e2e` SHALL have an E2E test, a test in the E2E test folder named in `e2e.md`, that references it by `@case <capability-path> :: <case name>`. On `clarify` and `lean`, the AI SHALL list the spec scenarios that need E2E in the stage record and show the list to the developer, and each listed scenario SHALL have an E2E test that references it by `@scenario`.
-
-#### Scenario: E2E case without a test blocks the archive
-- **GIVEN** a `clarify-ai-qa` change that needs E2E and the case "Export of a month with two sales" labelled `automated, e2e` that no E2E test references
-- **WHEN** the change is archived
-- **THEN** the archive is blocked with a message that names "Export of a month with two sales"
-
-#### Scenario: Listed scenario without a test blocks the archive
-- **GIVEN** a `clarify` change whose stage record lists the scenario "Successful export" for E2E and no E2E test references it
-- **WHEN** the change is archived
-- **THEN** the archive is blocked with a message that names "Successful export"
-
-#### Scenario: Listed scenario that does not exist is reported
-- **GIVEN** a stage record that lists the scenario "Export starts" while no delta spec has a scenario with that name
-- **WHEN** `check-e2e` runs on the change
-- **THEN** it reports an error that names "Export starts"
-
-#### Scenario: Unit test does not count as E2E coverage
-- **GIVEN** the case "Export of a month with two sales" labelled `automated, e2e`, referenced only by a unit test outside the E2E test folder
-- **WHEN** `check-e2e` runs on the change
-- **THEN** it reports an error that names "Export of a month with two sales" as having no E2E test
-
-#### Scenario: Case that is not e2e needs no E2E test
-- **GIVEN** a case labelled only `automated` that no E2E test references
-- **WHEN** `check-e2e` runs on the change
-- **THEN** it reports no E2E coverage error for that case
 
 ### Requirement: Playwright is installed with permission
 E2E tests SHALL be written with Playwright and run in Chromium only. When the project has no Playwright, the AI SHALL ask the developer's permission before installing and configuring it. Without permission the AI SHALL record E2E as skipped with that reason.
@@ -219,8 +191,50 @@ Until its change is archived, the AI SHALL NOT delete, skip or weaken an E2E tes
 - **WHEN** the developer agrees to the list
 - **THEN** the AI deletes the test
 
-### Requirement: The E2E stage runs only the change's E2E tests
-Every E2E run of the stage SHALL run only the change's E2E test files. Without file arguments `e2e-run.mjs` SHALL select them itself: the files of the E2E test folder holding a reference to a case or scenario of the change that needs E2E. It SHALL NOT run the whole E2E test folder, so the tests of other changes do not run. Each selected file SHALL be passed as an exact pattern of its project path that matches that file alone.
+### Requirement: Case references are no longer read
+The kit SHALL NOT read `@case` references. `e2e-run.mjs` SHALL NOT select a file for them, no check SHALL count them as coverage of a scenario, and no check, hook or `doctor` run SHALL report or warn about them. Tests that carry them and archived changes that hold a test-cases file SHALL stay as they are: the kit SHALL NOT change, move or delete them.
+
+#### Scenario: File with only a case reference is not selected
+- **GIVEN** a `clarify` change whose `e2e.md` lists the scenario "Successful export", `e2e/export.spec.ts` with a test under `@scenario` of that scenario, and `e2e/old-export.spec.ts` whose only test carries `@case inventory/sale-export :: Export of an empty month`
+- **WHEN** `e2e-run.mjs --change <change>` runs
+- **THEN** Playwright gets the exact pattern of `export.spec.ts` (`/(?:^|\/)e2e\/export\.spec\.ts$/`) as its only file argument
+- **AND** `old-export.spec.ts` is not run
+
+#### Scenario: Case reference raises no warning
+- **GIVEN** a test that carries `@case inventory/sale-export :: Export of an emty period`, a reference that names a test case of no active and no archived change
+- **WHEN** `doctor` and the archive gate of another change run
+- **THEN** neither reports that reference, and the test file is unchanged
+
+#### Scenario: Case reference does not cover a listed scenario
+- **GIVEN** a `clarify` change whose `e2e.md` lists the scenario "Successful export", and the only E2E test for it carries `@case inventory/sale-export :: Successful export` and no `@scenario` reference
+- **WHEN** `check-e2e` runs on the change
+- **THEN** it reports an error that names "Successful export" as having no E2E test
+
+### Requirement: Every listed scenario gets an E2E test
+On `clarify` and `lean`, the AI SHALL list the spec scenarios that need E2E in the stage record and show the list to the developer, and each listed scenario SHALL have an E2E test, a test in the E2E test folder named in `e2e.md`, that references it by `@scenario <capability-path> :: <Scenario name>`.
+
+#### Scenario: Listed scenario without a test blocks the archive
+- **GIVEN** a `clarify` change whose stage record lists the scenario "Successful export" for E2E and no E2E test references it
+- **WHEN** the change is archived
+- **THEN** the archive is blocked with a message that names "Successful export"
+
+#### Scenario: Listed scenario that does not exist is reported
+- **GIVEN** a stage record that lists the scenario "Export starts" while no delta spec has a scenario with that name
+- **WHEN** `check-e2e` runs on the change
+- **THEN** it reports an error that names "Export starts"
+
+#### Scenario: Unit test does not count as E2E coverage
+- **GIVEN** a stage record that lists the scenario "Successful export" for E2E, referenced only by a unit test outside the E2E test folder
+- **WHEN** `check-e2e` runs on the change
+- **THEN** it reports an error that names "Successful export" as having no E2E test
+
+#### Scenario: Scenario that is not listed needs no E2E test
+- **GIVEN** a scenario of the change's delta specs that the stage record does not list for E2E and that no E2E test references
+- **WHEN** `check-e2e` runs on the change
+- **THEN** it reports no E2E coverage error for that scenario
+
+### Requirement: E2E runs select only the change's own test files
+Every E2E run of the stage SHALL run only the change's E2E test files. Without file arguments `e2e-run.mjs` SHALL select them itself: the files of the E2E test folder holding an `@scenario` reference to a scenario the change lists for E2E. It SHALL NOT run the whole E2E test folder, so the tests of other changes do not run. Each selected file SHALL be passed as an exact pattern of its project path that matches that file alone.
 
 #### Scenario: Another change's E2E test is not run
 - **GIVEN** an E2E test folder `e2e/` with `export.spec.ts`, whose tests reference the change's scenarios, and `login.spec.ts`, whose tests reference only an archived change
@@ -232,11 +246,6 @@ Every E2E run of the stage SHALL run only the change's E2E test files. Without f
 - **GIVEN** the installed kit
 - **WHEN** the section "Running the tests" of `openspec/protocols/e2e.md` is read
 - **THEN** it says that `e2e-run.mjs` runs only the change's E2E test files, which it selects itself, and never the whole E2E test folder
-
-#### Scenario: Case references select the files
-- **GIVEN** a `clarify-ai-qa` change whose case "Export of a month with two sales" is labelled `e2e`, and `e2e/export.spec.ts` with a test under `@case` of that case, and `e2e/login.spec.ts` without a reference to the change
-- **WHEN** `e2e-run.mjs --change <change>` runs
-- **THEN** Playwright gets the exact pattern of `export.spec.ts` (`/(?:^|\/)e2e\/export\.spec\.ts$/`) as its only file argument
 
 #### Scenario: Title filter stays within the change's files
 - **GIVEN** the folder of "Another change's E2E test is not run"

@@ -5,34 +5,6 @@ Defines the depth level of the clarifying questions of a change: how far the age
 
 ## Requirements
 
-### Requirement: Three depth levels
-On a change stamped with kit version 0.6.0 or later on the `clarify` schema, the depth of the questions SHALL be one of `low`, `medium` or `high`. The agent SHALL record it in the change's clarifications file as the line `Depth: <level>` when it writes that file: the level the developer chose in the starter menu, otherwise `medium`. A `lean` change has no depth level.
-
-#### Scenario: Level not chosen
-- **GIVEN** a change created on `clarify` with kit 0.6.0 without the starter menu
-- **WHEN** the agent writes the clarifications file
-- **THEN** the file has the line `Depth: medium`
-
-#### Scenario: Missing level line
-- **GIVEN** a change stamped 0.6.0 on `clarify` whose clarifications file has no `Depth:` line
-- **WHEN** the check of the clarifications file runs
-- **THEN** it reports that the `Depth:` line is missing and names the three levels
-
-#### Scenario: Test-case schema keeps its depth names
-- **GIVEN** a change created with kit 0.6.0 on `clarify-qa` whose clarifications file has the line `Depth: Comprehensive`
-- **WHEN** the check of the clarifications file runs
-- **THEN** it reports no error for that line
-
-#### Scenario: Unknown level
-- **GIVEN** a change stamped 0.6.0 on `clarify` whose clarifications file has the line `Depth: extreme`
-- **WHEN** the check of the clarifications file runs
-- **THEN** it reports that the level must be `low`, `medium` or `high`
-
-#### Scenario: Older change keeps its depth names
-- **GIVEN** a change stamped `x-sdd-kit: 0.5.0` whose clarifications file has the line `Depth: Comprehensive`
-- **WHEN** the check of the clarifications file runs
-- **THEN** it reports no error for that line
-
 ### Requirement: The level sets what the agent investigates
 Before it writes the questions of a round the agent SHALL investigate: on `low` the registered sources and the developer's description; on `medium` also the existing specs and the code of the area the change touches; on `high` also the code affected outside that area, every requirement under the lenses roles, states, errors, boundaries, concurrent use and existing data, and the bugs QA would likely file after the release.
 
@@ -129,3 +101,26 @@ The developer MAY change the depth level at any time, by telling the agent or by
 - **GIVEN** a change on `high` whose Main round has six questions, two of them unanswered
 - **WHEN** the developer changes the level to `low`
 - **THEN** the six questions stay as they are and the Technical round is prepared on `low`
+
+### Requirement: Three depth levels on clarify
+On a change stamped with kit version 0.6.0 or later on the `clarify` schema, the depth of the questions SHALL be one of `low`, `medium` or `high`. The agent SHALL record it in the change's clarifications file as the line `Depth: <level>` when it writes that file: the level the developer chose in the starter menu, otherwise `medium`. A `lean` change has no depth level.
+
+#### Scenario: Level not chosen
+- **GIVEN** a change created on `clarify` with kit 0.6.0 without the starter menu
+- **WHEN** the agent writes the clarifications file
+- **THEN** the file has the line `Depth: medium`
+
+#### Scenario: Missing level line
+- **GIVEN** a change stamped 0.6.0 on `clarify` whose clarifications file has no `Depth:` line
+- **WHEN** the check of the clarifications file runs
+- **THEN** it reports that the `Depth:` line is missing and names the three levels
+
+#### Scenario: Unknown level
+- **GIVEN** a change stamped 0.6.0 on `clarify` whose clarifications file has the line `Depth: extreme`
+- **WHEN** the check of the clarifications file runs
+- **THEN** it reports that the level must be `low`, `medium` or `high`
+
+#### Scenario: Older change keeps its depth names
+- **GIVEN** a change stamped `x-sdd-kit: 0.5.0` whose clarifications file has the line `Depth: Comprehensive`
+- **WHEN** the check of the clarifications file runs
+- **THEN** it reports no error for that line

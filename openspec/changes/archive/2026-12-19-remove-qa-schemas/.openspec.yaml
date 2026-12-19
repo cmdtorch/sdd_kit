@@ -1,0 +1,4 @@
+schema: clarify
+created: 2026-12-19
+x-sdd-kit: 0.11.0
+retire_capabilities: true

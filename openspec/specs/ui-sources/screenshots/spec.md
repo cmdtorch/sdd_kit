@@ -6,7 +6,7 @@ Defines UI screenshots as requirement sources of a change: where they are placed
 ## Requirements
 
 ### Requirement: Screenshots switch the UI mode on
-A change SHALL be in UI mode when its `sources/ui/` folder holds at least one screenshot, on the `clarify`, `clarify-ai-qa`, `clarify-qa` and `lean` schemas. A change without screenshots SHALL behave exactly as before: no inventory and no UI check is required, also when an inventory was written and all screenshots were deleted later.
+A change SHALL be in UI mode when its `sources/ui/` folder holds at least one screenshot, on the `clarify` and `lean` schemas. A change without screenshots SHALL behave exactly as before: no inventory and no UI check is required, also when an inventory was written and all screenshots were deleted later.
 
 #### Scenario: Change without screenshots needs no inventory
 - **GIVEN** a `clarify` change with no `sources/ui/` folder and no `ui-inventory.md`

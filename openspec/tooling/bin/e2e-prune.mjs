@@ -4,7 +4,7 @@
 //   node openspec/tooling/bin/e2e-prune.mjs --change archive/<name> [--json]
 //   node openspec/tooling/bin/e2e-prune.mjs --pending [--json]
 // --change prints the tests its runs recorded that still exist (lib/e2e-prune.mjs): the kind of each (test,
-// snapshot step, accepted), the tests below the interface that carry the same @case / @scenario reference ("not
+// snapshot step, accepted), the tests below the interface that carry the same @scenario reference ("not
 // covered" when none), and the tests left for later because an open change holds a test in their file. It also runs
 // check-e2e in format mode on the archived change and prints its errors (the "## Pruning" record).
 // --pending prints the archived changes still to prune. The script writes no file and deletes nothing: the AI splits

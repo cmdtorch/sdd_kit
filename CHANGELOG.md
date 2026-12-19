@@ -5,6 +5,41 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## 0.12.0 — 2026-12-19
+
+The test-case schemas are removed. Only 16 of 289 changes of the main client project used them, and the starter
+menu has offered only `clarify` since 0.6.0. The kit now has two schemas, `clarify` and `lean`, and every text the
+agent reads is shorter.
+
+**Breaking (schemas):** what you do differently:
+
+- **Removed:** the schemas `clarify-ai-qa` and `clarify-qa`, the protocols `openspec/protocols/test-cases.md` and
+  `openspec/protocols/review-test-cases.md`, the `test-cases-reviewer` subagent (the AI QA reviewer),
+  `check-test-cases.mjs`, `lib/test-cases.mjs`, and every hook and gate rule that existed only for test cases (the
+  design waiting for the test-cases stage, the `@case` coverage at the archive, the AI QA reviewer's run limit).
+- **Renamed hook:** `test-cases-run-limit.mjs` keeps only the run limit of the spec reviewer and is now
+  `review-run-limit.mjs`. The update replaces its entry in `.claude/settings.json`, drops the permission for
+  `check-test-cases.mjs` and deletes the old file.
+- **E2E only from the listed scenarios.** The E2E stage, the E2E pruning and `e2e-run.mjs` work only from the
+  scenarios listed in `e2e.md` (and the `e2e` plan rows of a meta-repository change). A change without `e2e.md`
+  has no E2E.
+- **`@case` lines are not read.** No check, hook or script counts, reports or warns about them. Archived changes
+  with a `test-cases.md` and tests with `@case` lines stay as they are.
+- Updated texts: the protocols `apply.md`, `e2e.md`, `hub.md`, `metarepo.md`, `planning.md`, `questions.md`,
+  `subagents.md`, `testing.md` and `ui-inventory.md`, the `clarify` and `lean` schemas, the kit block of
+  `config.yaml`, the hook messages, the guides and the site.
+
+**Breaking (update):** `sdd-kit update` stops before it writes anything when an open change (a folder of
+`openspec/changes/` except `archive/`) has `schema: clarify-ai-qa` or `schema: clarify-qa`. It names each such
+change and exits with an error, also with `--yes`. Archived changes do not stop it.
+
+Upgrading from 0.11.0: team lead, in each project:
+
+1. Run `npx github:cmdtorch/sdd_kit#v0.12.0 update`.
+2. If it stops, for each change it names: archive the change first with kit 0.11.0, or switch it to `clarify`
+   (`schema: clarify` in its `.openspec.yaml`) and delete its `test-cases.md`. Then run the update again.
+3. Review the diff and commit it.
+
 ## 0.11.0 — 2026-12-15
 
 Apply runs only the change's own tests. At the end of apply the kit used to run the project's full test suite; in a

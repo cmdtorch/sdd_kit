@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/test-cases-run-limit.mjs\"",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/openspec/tooling/hooks/review-run-limit.mjs\"",
             "timeout": 30
           }
         ]
@@ -167,7 +167,6 @@
       "Bash(node openspec/tooling/checks/check-grounding.mjs *)",
       "Bash(node openspec/tooling/checks/check-specs.mjs *)",
       "Bash(node openspec/tooling/checks/check-tasks.mjs *)",
-      "Bash(node openspec/tooling/checks/check-test-cases.mjs *)",
       "Bash(node openspec/tooling/checks/check-traceability.mjs *)",
       "Bash(node openspec/tooling/checks/check-ui.mjs *)",
       "Bash(node openspec/tooling/checks/lint-kit.mjs *)",

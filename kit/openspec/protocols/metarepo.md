@@ -34,9 +34,8 @@ web=repos/frontend
 
 ## 2. The verification plan: *Repository* column and the `e2e` level
 
-On top of `openspec/protocols/testing.md` §2, the *Scenario coverage* table (and on the test-case schemas the
-*Test case coverage* table) has a last column *Repository*: the repositories where the row's tests live,
-comma-separated (`backend`, `backend, frontend`, `root`). Every row names at least one, `manual` rows too.
+On top of `openspec/protocols/testing.md` §2, the *Scenario coverage* table has a last column *Repository*: the
+repositories where the row's tests live, comma-separated (`backend`, `backend, frontend`, `root`). Every row names at least one, `manual` rows too.
 
 ```markdown
 | Capability | Requirement | Scenario | Level | Critical | Test data / setup | Manual reason | Repository |
@@ -116,13 +115,12 @@ The clones together count as one web application for the E2E stage (`openspec/pr
 frontend and the backend are different clones.
 
 - **The question.** Ask the E2E question only when the change touches the web interface: in the Main round on
-  the clarify family and before the first task on `lean`. A change that does not touch the web interface gets no
-  question; on the test-case schemas record `Mode: skipped` with the note that the change does not touch the web
-  interface.
+  `clarify` and before the first task on `lean`. A change that does not touch the web interface gets no question;
+  record `Mode: skipped` with the note that the change does not touch the web interface.
 - **The test folder.** The `Tests:` folder of `e2e.md` is a folder of the root, outside every clone (e.g.
   `e2e/`). Playwright tests inside a clone are tests of that clone only: they are not E2E tests of the stage.
-- **What an E2E test proves.** An E2E test of the stage proves the `e2e` plan rows, the scenarios listed in
-  `e2e.md` and the `e2e` cases, whatever repository the plan names; it never closes a `unit` or `integration`
+- **What an E2E test proves.** An E2E test of the stage proves the `e2e` plan rows and the scenarios listed
+  in `e2e.md`, whatever repository the plan names; it never closes a `unit` or `integration`
   row.
 - **Start check.** One command run from the root starts every clone the application needs (e.g. `mise run up`),
   and one address is requested, as in a single repository (`openspec/protocols/apply.md` §4).

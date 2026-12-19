@@ -44,7 +44,7 @@ Note: —
 `;
 
 /** A temp project with one change of `schema`; writes `e2e.md` when `record` is a string. Returns the root. */
-function project({ schema = 'clarify-ai-qa', record = GOOD } = {}) {
+function project({ schema = 'clarify', record = GOOD } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-'));
   mkdirSync(join(root, C), { recursive: true });
   mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
@@ -233,8 +233,8 @@ describe('check-e2e format checks (design D4)', () => {
 // `AT` builds the marker keywords at run time, so no line of this file starts with a marker.
 const AT = '@';
 const CAP = 'inventory/sale-export';
-const TWO = 'Export of a month with two sales';
-const EMPTY = 'Export of an empty month';
+const TWO = 'Successful export';
+const EMPTY = 'Empty month';
 const caseRef = (name, cap = CAP) => `// ${AT}case ${cap} :: ${name}`;
 const scenarioRef = (name, cap = CAP) => `// ${AT}scenario ${cap} :: ${name}`;
 const E2E_RUN = join(REPO, 'kit', 'openspec', 'tooling', 'bin', 'e2e-run.mjs');
@@ -246,25 +246,22 @@ const DELTA = `# Spec Delta
 ### Requirement: Sales export
 The system SHALL export the sales of a month.
 
-#### Scenario: Successful export
+#### Scenario: ${TWO}
 - **GIVEN** two sales in March
 - **WHEN** the accountant exports March
 - **THEN** the file has two rows
 
-#### Scenario: Empty month
+#### Scenario: ${EMPTY}
 - **GIVEN** no sales in April
 - **WHEN** the accountant exports April
 - **THEN** the file has only the header
 `;
 
-/** test-cases.md with one scenario and the given cases: [{name, labels}]. */
-function testCasesMd(cases) {
-  const body = cases.map((c) => `#### Case: ${c.name}\nLabels: ${c.labels}\n- **Given** a month\n- **When** the accountant exports it\n- **Then** the file is right\n`).join('\n');
-  return `# Test Cases\n\n## ${CAP}\n\n### Scenario: Successful export\n\n${body}`;
-}
+/** The listed scenarios of e2eProject: both scenarios of DELTA. */
+const LISTED = [`${CAP} :: ${TWO}`, `${CAP} :: ${EMPTY}`];
 
-/** An e2e.md for the temp projects of group 2. */
-function e2eMd({ mode = 'real backend', start = 'command `npm run e2e:serve`', scenarios = [], accepted = [], noNewRun = [] } = {}) {
+/** An e2e.md for the temp projects of group 2; by default both scenarios of DELTA are listed. */
+function e2eMd({ mode = 'real backend', start = 'command `npm run e2e:serve`', scenarios = LISTED, accepted = [], noNewRun = [] } = {}) {
   const items = (title, list) => (list.length ? `\n## ${title}\n${list.map((x) => `- ${x}`).join('\n')}\n` : '');
   return `# E2E Stage\n\nMode: ${mode}\nTests: e2e/\nStart: ${start}\n${items('Scenarios', scenarios)}${items('Accepted cases', accepted)}${items('No new run needed', noNewRun)}`;
 }
@@ -276,9 +273,9 @@ function specFile(title, refs, body = 'await signIn(page);') {
 
 /**
  * A temp git project with a change: app code, the E2E folder e2e/ (a shared sign-in helper, the config and
- * one spec file per case), test-cases.md (test-case schemas) or a delta spec, and e2e.md.
+ * one spec file per scenario), a delta spec with the scenarios TWO and EMPTY, and e2e.md.
  */
-function e2eProject({ schema = 'clarify-ai-qa', record = e2eMd(), cases = [{ name: TWO, labels: 'automated, e2e' }, { name: EMPTY, labels: 'automated, e2e' }] } = {}) {
+function e2eProject({ schema = 'clarify', record = e2eMd() } = {}) {
   const root = project({ schema, record });
   execFileSync('git', ['init', '-q'], { cwd: root });
   const write = (rel, content) => {
@@ -288,15 +285,9 @@ function e2eProject({ schema = 'clarify-ai-qa', record = e2eMd(), cases = [{ nam
   write('app/src/export.js', 'export const total = (sales) => sales.reduce((a, s) => a + s.amount, 0);\n');
   write('e2e/helpers/sign-in.ts', 'export async function signIn(page) { await page.goto("/"); }\n');
   write('e2e/playwright.config.ts', 'export default { retries: 0 };\n');
-  if (schema === 'clarify-ai-qa' || schema === 'clarify-qa') {
-    write(`${C}/test-cases.md`, testCasesMd(cases));
-    write('e2e/two-sales.spec.ts', specFile('exports two sales', [caseRef(TWO)]));
-    write('e2e/empty-month.spec.ts', specFile('exports an empty month', [caseRef(EMPTY)]));
-  } else {
-    write(`${C}/specs/${CAP}/spec.md`, DELTA);
-    write('e2e/two-sales.spec.ts', specFile('exports two sales', [scenarioRef('Successful export')]));
-    write('e2e/empty-month.spec.ts', specFile('exports an empty month', [scenarioRef('Empty month')]));
-  }
+  write(`${C}/specs/${CAP}/spec.md`, DELTA);
+  write('e2e/two-sales.spec.ts', specFile('exports two sales', [scenarioRef(TWO)]));
+  write('e2e/empty-month.spec.ts', specFile('exports an empty month', [scenarioRef(EMPTY)]));
   return root;
 }
 
@@ -342,16 +333,22 @@ describe('e2e-runs library', () => {
   test('refsAbove reads the markers directly above a test, over comments and blank lines', () => {
     const content = [
       `test('a', () => {});`,
-      caseRef(TWO),
+      scenarioRef(EMPTY),
       '',
-      scenarioRef('Successful export'),
+      scenarioRef(TWO),
       '// selects the March row',
       `test('b', () => {});`,
       `test('c', () => {});`,
     ].join('\n');
-    assert.deepEqual(refsAbove(content, 6), { cases: [{ capability: CAP, name: TWO }], scenarios: [{ capability: CAP, scenario: 'Successful export' }] });
-    assert.deepEqual(refsAbove(content, 7), { cases: [], scenarios: [] });
-    assert.deepEqual(refsAbove(content, 1), { cases: [], scenarios: [] });
+    assert.deepEqual(refsAbove(content, 6), { scenarios: [{ capability: CAP, scenario: EMPTY }, { capability: CAP, scenario: TWO }] });
+    assert.deepEqual(refsAbove(content, 7), { scenarios: [] });
+    assert.deepEqual(refsAbove(content, 1), { scenarios: [] });
+  });
+
+  test('refsAbove reads no case reference: a case line above a test is a comment', () => {
+    const content = [`test('a', () => {});`, caseRef(TWO), scenarioRef(TWO), `test('b', () => {});`, caseRef(EMPTY), `test('c', () => {});`].join('\n');
+    assert.deepEqual(refsAbove(content, 4), { scenarios: [{ capability: CAP, scenario: TWO }] });
+    assert.deepEqual(refsAbove(content, 6), { scenarios: [] });
   });
 
   test('parsePlaywrightReport: statuses, nested titles, project-relative files, retries', () => {
@@ -445,8 +442,8 @@ describe('e2e-run.mjs (design D3)', () => {
     assert.match(one.at, /^\d{4}-\d\d-\d\dT/);
     assert.equal(one.retries, 0);
     assert.deepEqual(one.tests, [
-      { file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { cases: [{ capability: CAP, name: TWO }], scenarios: [] }, status: 'passed', durationMs: 120 },
-      { file: 'e2e/empty-month.spec.ts', title: 'exports an empty month', line: 5, refs: { cases: [{ capability: CAP, name: EMPTY }], scenarios: [] }, status: 'failed', durationMs: 120 },
+      { file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { scenarios: [{ capability: CAP, scenario: TWO }] }, status: 'passed', durationMs: 120 },
+      { file: 'e2e/empty-month.spec.ts', title: 'exports an empty month', line: 5, refs: { scenarios: [{ capability: CAP, scenario: EMPTY }] }, status: 'failed', durationMs: 120 },
     ]);
     const now = projectState(root, 'e2e');
     assert.equal(one.appState, now.appState);
@@ -635,18 +632,17 @@ const LOGIN_CAP = 'auth/login';
 const ARCHIVED_LOGIN = 'openspec/changes/archive/2026-11-02-add-login';
 
 /**
- * A temp git project whose E2E folder e2e/ holds export.spec.ts (a test of the change's listed scenario, or of
- * its `e2e` case on clarify-ai-qa) and login.spec.ts (a test of an archived change only).
+ * A temp git project whose E2E folder e2e/ holds export.spec.ts (a test of the change's listed scenario) and
+ * login.spec.ts (a test of an archived change only).
  */
 function ownFilesProject({ schema = 'lean', exportRefs } = {}) {
-  const cases = schema === 'clarify-ai-qa';
-  const root = e2eProject({ schema, record: e2eMd({ scenarios: cases ? [] : [`${CAP} :: Successful export`] }), cases: [{ name: TWO, labels: 'automated, e2e' }] });
+  const root = e2eProject({ schema, record: e2eMd({ scenarios: [`${CAP} :: Successful export`] }) });
   const write = (rel, content) => {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), content);
   };
   for (const f of ['two-sales.spec.ts', 'empty-month.spec.ts']) rmSync(join(root, 'e2e', f));
-  write('e2e/export.spec.ts', specFile('exports two sales', exportRefs ?? [cases ? caseRef(TWO) : scenarioRef('Successful export')]));
+  write('e2e/export.spec.ts', specFile('exports two sales', exportRefs ?? [scenarioRef('Successful export')]));
   write('e2e/login.spec.ts', specFile('signs in', [scenarioRef('Successful login', LOGIN_CAP)]));
   write(`${ARCHIVED_LOGIN}/.openspec.yaml`, 'schema: lean\ncreated: 2026-11-02\n');
   write(`${ARCHIVED_LOGIN}/specs/${LOGIN_CAP}/spec.md`, '# Spec Delta\n\n## ADDED Requirements\n\n### Requirement: Login\nThe system SHALL sign the user in.\n\n#### Scenario: Successful login\n- **WHEN** the user signs in\n- **THEN** the dashboard opens\n');
@@ -685,12 +681,14 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     assert.equal(runsOf(root).length, 1);
   });
 
-  // @scenario e2e/tests :: Case references select the files
-  test('on clarify-ai-qa the file under @case of an e2e case is run', () => {
-    const root = ownFilesProject({ schema: 'clarify-ai-qa' });
+  // @scenario e2e/tests :: File with only a case reference is not selected
+  test('a file whose only test carries a case reference is not run', () => {
+    const root = ownFilesProject({ schema: 'clarify' });
+    writeFileSync(join(root, 'e2e', 'old-export.spec.ts'), specFile('exports an empty month', [caseRef('Export of an empty month')]));
     const r = e2eRun(root, exportReport(root));
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(afterReporter(r), ['--workers=2', EXPORT_PATTERN]);
+    assert.equal(pwArgsOf(r).some((a) => a.includes('old-export')), false);
   });
 
   // @scenario e2e/tests :: Title filter stays within the change's files
@@ -785,13 +783,7 @@ describe('e2e-run.mjs selects the change\'s E2E test files', () => {
     assert.ok(r.err.includes(`${AT}scenario ${CAP} :: Successful export`), r.err);
     assert.deepEqual(r.calls, [], 'Playwright was started');
     assert.equal(existsSync(join(root, C, RUNS_FILE)), false, 'a run was recorded');
-
-    const qa = ownFilesProject({ schema: 'clarify-ai-qa', exportRefs: [] });
-    const q = e2eRun(qa, exportReport(qa));
-    assert.equal(q.code, 1);
-    assert.ok(q.err.includes(`${AT}case ${CAP} :: ${TWO}`), q.err);
-    assert.deepEqual(q.calls, []);
-    assert.equal(existsSync(join(qa, C, RUNS_FILE)), false);
+    assert.equal(r.err.includes(`${AT}case`), false, r.err);
   });
 });
 
@@ -815,11 +807,15 @@ describe('check-e2e archive checks (design D4)', () => {
     assertError(archive(root), new RegExp(`"${TWO}".*latest E2E result is failed`));
   });
 
-  test('an accepted case needs its test but no passing result', () => {
+  // @scenario e2e/stage :: Accepted case names a listed scenario
+  test('an accepted listed scenario needs its test but no passing result', () => {
     const root = e2eProject({ record: e2eMd({ accepted: [`${CAP} :: ${TWO} — export service sandbox is down`] }) });
+    const format = run(root, 'format');
+    assert.equal(format.ok, true, errors(format).join('\n'));
     e2eRun(root, pwReport(root, { two: 'skipped', empty: 'expected' }));
     const r = archive(root);
     assert.equal(r.ok, true, errors(r).join('\n'));
+    assertNoError(r, new RegExp(TWO));
   });
 
   test('a skipped test of a case that is not accepted is reported', () => {
@@ -854,23 +850,33 @@ describe('check-e2e archive checks (design D4)', () => {
   });
 
   // @scenario e2e/tests :: Unit test does not count as E2E coverage
-  test('a case referenced only by a unit test outside the E2E folder has no E2E test', () => {
+  test('a listed scenario referenced only by a unit test outside the E2E folder has no E2E test', () => {
     const root = e2eProject();
     writeFileSync(join(root, 'e2e', 'two-sales.spec.ts'), specFile('exports two sales', []));
     mkdirSync(join(root, 'tests'));
-    writeFileSync(join(root, 'tests', 'export.test.mjs'), [caseRef(TWO), `test('two sales', () => {});`, ''].join('\n'));
+    writeFileSync(join(root, 'tests', 'export.test.mjs'), [scenarioRef(TWO), `test('two sales', () => {});`, ''].join('\n'));
     const r = archive(root);
-    assertError(r, new RegExp(`E2E case "${TWO}" \\(inventory/sale-export\\) has no E2E test`));
+    assertError(r, new RegExp(`E2E scenario "${TWO}" \\(inventory/sale-export\\) has no E2E test`));
     assertNoError(r, new RegExp(`"${EMPTY}".*no E2E test`));
   });
 
-  // @scenario e2e/tests :: Case that is not e2e needs no E2E test
-  test('a case labelled only automated needs no E2E test', () => {
-    const root = e2eProject({ cases: [{ name: TWO, labels: 'automated, e2e' }, { name: 'Export of a cancelled sale', labels: 'automated' }] });
+  // @scenario e2e/tests :: Scenario that is not listed needs no E2E test
+  test('a delta scenario that e2e.md does not list needs no E2E test', () => {
+    const root = e2eProject({ record: e2eMd({ scenarios: [`${CAP} :: ${TWO}`] }) });
+    rmSync(join(root, 'e2e', 'empty-month.spec.ts'));
     e2eRun(root, pwReport(root, { two: 'expected' }));
     const r = archive(root);
-    assertNoError(r, /Export of a cancelled sale/);
+    assertNoError(r, new RegExp(EMPTY));
     assert.equal(r.ok, true, errors(r).join('\n'));
+  });
+
+  // @scenario e2e/tests :: Case reference does not cover a listed scenario
+  test('a listed scenario whose only E2E test carries a case reference has no E2E test', () => {
+    const root = e2eProject();
+    writeFileSync(join(root, 'e2e', 'two-sales.spec.ts'), specFile('exports two sales', [caseRef(TWO)]));
+    const r = archive(root);
+    assertError(r, new RegExp(`E2E scenario "${TWO}" \\(inventory/sale-export\\) has no E2E test`));
+    assertNoError(r, new RegExp(`"${EMPTY}".*no E2E test`));
   });
 
   test('a listed scenario without a test in the folder is named (clarify)', () => {
@@ -888,14 +894,14 @@ describe('check-e2e archive checks (design D4)', () => {
 
   // @scenario e2e/tests :: Automatic retries are reported
   test('a recorded run made with retries: 2 is reported', () => {
-    const root = e2eProject({ cases: [{ name: TWO, labels: 'automated, e2e' }] });
+    const root = e2eProject({ record: e2eMd({ scenarios: [`${CAP} :: ${TWO}`] }) });
     const now = projectState(root, 'e2e');
     const runs = {
       runs: [
         {
           at: '2026-10-26T10:00:00.000Z',
           retries: 2,
-          tests: [{ file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { cases: [{ capability: CAP, name: TWO }], scenarios: [] }, status: 'passed' }],
+          tests: [{ file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { scenarios: [{ capability: CAP, scenario: TWO }] }, status: 'passed' }],
           appState: now.appState,
           testFiles: now.testFiles,
         },
@@ -911,14 +917,14 @@ describe('check-e2e archive checks (design D4)', () => {
 
   // @scenario e2e/stage :: Old run without durations passes
   test('a run recorded without durations passes the archive checks', () => {
-    const root = e2eProject({ cases: [{ name: TWO, labels: 'automated, e2e' }] });
+    const root = e2eProject({ record: e2eMd({ scenarios: [`${CAP} :: ${TWO}`] }) });
     const now = projectState(root, 'e2e');
     const runs = {
       runs: [
         {
           at: '2026-10-26T10:00:00.000Z',
           retries: 0,
-          tests: [{ file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { cases: [{ capability: CAP, name: TWO }], scenarios: [] }, status: 'passed' }],
+          tests: [{ file: 'e2e/two-sales.spec.ts', title: 'exports two sales', line: 5, refs: { scenarios: [{ capability: CAP, scenario: TWO }] }, status: 'passed' }],
           appState: now.appState,
           testFiles: now.testFiles,
         },
@@ -935,7 +941,7 @@ describe('check-e2e archive checks (design D4)', () => {
     const root = e2eProject();
     e2eRun(root, pwReport(root, { two: 'unexpected', empty: 'expected' }));
     assertError(archive(root), new RegExp(`"${TWO}".*latest E2E result is failed`));
-    writeFileSync(join(root, 'e2e', 'two-sales.spec.ts'), specFile('exports two sales', [caseRef(TWO)], "await page.getByRole('button', { name: 'Export' }).click();"));
+    writeFileSync(join(root, 'e2e', 'two-sales.spec.ts'), specFile('exports two sales', [scenarioRef(TWO)], "await page.getByRole('button', { name: 'Export' }).click();"));
     assertError(archive(root), new RegExp(`"${TWO}".*after the change of its test file e2e/two-sales\\.spec\\.ts`));
     const rerun = e2eRun(root, pwReport(root, { two: 'expected' }), ['--', 'two-sales.spec.ts']);
     assert.equal(rerun.code, 0, rerun.err);

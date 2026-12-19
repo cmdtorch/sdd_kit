@@ -5,14 +5,15 @@
 //   listPruning(root, 'archive/<name>')   the E2E tests of an archived change:
 //     tests   the distinct (file, title) pairs its e2e-runs.json recorded whose file lies in the "Tests:" folder,
 //             still exists and still holds the title text (every part of a "describe › title"); each with
-//             kind      `snapshot step` (no @case / @scenario reference: a step of the visual check),
-//                       `accepted` (a reference under "## Accepted cases": left as it is), otherwise `test`;
+//             kind      `snapshot step` (no recorded reference: a step of the visual check), `accepted` (a
+//                       reference under "## Accepted cases": left as it is), otherwise `test`;
 //             refs      its recorded references (latest run), each with its coverage below the interface: the
-//                       tests outside the test folder carrying the same @case / @scenario reference
-//                       (lib/markers.mjs), with file, line and the first code line below the reference;
+//                       tests outside the test folder carrying the same @scenario reference (lib/markers.mjs),
+//                       with file, line and the first code line below the reference. A case reference that a run
+//                       of an older kit recorded (refs.cases) is listed with no coverage: it covers nothing;
 //             covered   true when every reference has coverage;
-//     later   the tests whose file holds a reference to a case (test-cases.md) or scenario (delta specs) of an
-//             active change, with those changes: in neither group, their file is not changed;
+//     later   the tests whose file holds a @scenario reference to a scenario (delta specs) of an active change,
+//             with those changes: in neither group, their file is not changed;
 //     a `done` pruning offers only its `later` entries that are now free.
 //   pendingPruning(root)                  the archived changes to prune: recorded runs, an e2e.md that is not
 //     skipped and names a test folder, a test still listed, and no "## Pruning" with "Status: done" — or a done
@@ -22,8 +23,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseE2eRecord, E2E_FILE, MODES, SKIPPED, ACCEPTED } from './e2e-record.mjs';
 import { normFolder, readRuns } from './e2e-runs.mjs';
-import { collectCaseRefs, collectMarkers, isUnder, parseCaseRefs, parseMarkers } from './markers.mjs';
-import { parseTestCases, TEST_CASES_FILE } from './test-cases.mjs';
+import { collectMarkers, isUnder, parseMarkers } from './markers.mjs';
 import { changeScenarios, loadChangeDeltas, normName } from './spec-parser.mjs';
 import { changeDir, listChanges, readChangeFile } from './project.mjs';
 
@@ -34,7 +34,7 @@ const ARCHIVE_PREFIX = 'archive/';
 
 export class PruneError extends Error {}
 
-const key = (type, capability, name) => `${type}\0${capability}\0${normName(name)}`;
+const key = (capability, name) => `${capability}\0${normName(name)}`;
 const testKey = (file, title) => `${file}\0${title}`;
 
 /** Archived change folders: ['archive/<name>', ...] sorted by name. */
@@ -66,10 +66,7 @@ export function resolveArchived(root, name) {
   return `${ARCHIVE_PREFIX}${bare}`;
 }
 
-/**
- * The cases and scenarios of every active change: Map key → [change names]. Cases from its test-cases.md, scenarios
- * from its delta specs (ADDED and MODIFIED).
- */
+/** The scenarios of every active change: Map key → [change names], from its delta specs (ADDED and MODIFIED). */
 export function activeRefs(root) {
   const out = new Map();
   const add = (k, change) => {
@@ -78,12 +75,8 @@ export function activeRefs(root) {
     out.set(k, list);
   };
   for (const change of listChanges(root)) {
-    const content = readChangeFile(root, change, TEST_CASES_FILE);
-    if (content !== null) {
-      for (const c of parseTestCases(content).capabilities) for (const s of c.scenarios) for (const k of s.cases) add(key('case', c.name, k.name), change);
-    }
     try {
-      for (const s of changeScenarios(loadChangeDeltas(root, changeDir(root, change)))) add(key('scenario', s.capability, s.scenario), change);
+      for (const s of changeScenarios(loadChangeDeltas(root, changeDir(root, change)))) add(key(s.capability, s.scenario), change);
     } catch {
       // an unreadable delta spec is reported by check-specs; it holds no scenario here
     }
@@ -98,8 +91,7 @@ function openChangesOf(root, file, active, cache) {
   const content = readText(join(root, file));
   if (content !== null) {
     const found = new Set();
-    for (const r of parseCaseRefs(content)) for (const c of active.get(key('case', r.capability, r.name)) ?? []) found.add(c);
-    for (const r of parseMarkers(content)) for (const c of active.get(key('scenario', r.capability, r.scenario)) ?? []) found.add(c);
+    for (const r of parseMarkers(content)) for (const c of active.get(key(r.capability, r.scenario)) ?? []) found.add(c);
     changes = [...found].sort();
   }
   cache.set(file, changes);
@@ -131,7 +123,7 @@ function testBelow(root, file, line, contents) {
   const lines = content.split(/\r?\n/);
   for (let i = line; i < lines.length; i++) {
     const l = lines[i];
-    if (/^\s*$/.test(l) || parseCaseRefs(l).length || parseMarkers(l).length || /^\s*(\/\/|#|\/\*|\*|<!--|--|;|%|@)/.test(l)) continue;
+    if (/^\s*$/.test(l) || parseMarkers(l).length || /^\s*(\/\/|#|\/\*|\*|<!--|--|;|%|@)/.test(l)) continue;
     return l.trim();
   }
   return '';
@@ -202,13 +194,14 @@ export function listPruning(root, name) {
   }
 
   const accepted = new Set(record.accepted.map((a) => `${a.capability}\0${normName(a.name)}`));
-  const below = (type) => (type === 'case' ? collectCaseRefs(root) : collectMarkers(root)).filter((m) => !isUnder(m.file, folder));
-  const coverageOf = { case: null, scenario: null };
+  let below = null;
   const contents = new Map();
+  // only a @scenario reference has coverage below the interface; a recorded case reference covers nothing
   const coverage = (type, capability, name) => {
-    coverageOf[type] ??= below(type);
-    return coverageOf[type]
-      .filter((m) => m.capability === capability && (type === 'case' ? m.name : m.scenario) === normName(name))
+    if (type !== 'scenario') return [];
+    below ??= collectMarkers(root).filter((m) => !isUnder(m.file, folder));
+    return below
+      .filter((m) => m.capability === capability && m.scenario === normName(name))
       .map((m) => ({ file: m.file, line: m.line, test: testBelow(root, m.file, m.line, contents) }));
   };
 

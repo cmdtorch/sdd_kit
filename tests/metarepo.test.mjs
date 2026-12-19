@@ -454,35 +454,6 @@ describe('a test counts only in a named repository', () => {
   });
 });
 
-describe('automated test cases name their repository', () => {
-  const EMPTY_LIST = 'Empty order list';
-  // @scenario metarepo/test-discovery :: Case reference in the wrong repository does not count
-  test('a case reference in the frontend does not close a backend case row', () => {
-    const root = metarepo();
-    const cases = [{ scenario: LIST, name: EMPTY_LIST, labels: 'automated', level: 'integration', repository: 'backend' }];
-    writeChange(root, [[LIST, 'integration', 'frontend']], { schema: 'clarify-ai-qa', cases });
-    writeTest(root, 'repos/frontend/tests/orders.spec.ts', [{ scenarios: [LIST], cases: [EMPTY_LIST] }]);
-    const errs = traceErrors(root);
-    assert.deepEqual(errs.filter((m) => m.includes(EMPTY_LIST)), [`no test in \`backend\` references the automated test case "${EMPTY_LIST}" (orders/order-flow)`]);
-    writeTest(root, 'repos/backend/tests/test_orders.py', [{ cases: [EMPTY_LIST] }]);
-    assert.deepEqual(traceErrors(root).filter((m) => m.includes(EMPTY_LIST)), []);
-  });
-
-  test('a case row without a repository, with an unknown one, and a table without the column', () => {
-    const root = metarepo();
-    const cases = [
-      { scenario: LIST, name: EMPTY_LIST, labels: 'automated', level: 'integration', repository: '' },
-      { scenario: LIST, name: 'Long list', labels: 'automated', level: 'unit', repository: 'mobile' },
-    ];
-    writeChange(root, [[LIST, 'integration', 'frontend']], { schema: 'clarify-ai-qa', cases });
-    const errs = traceErrors(root, { markers: false });
-    assert.deepEqual(errs, [
-      `test case row of "${EMPTY_LIST}" (orders/order-flow) names no repository`,
-      'test case row of "Long list" (orders/order-flow) names the unknown repository `mobile` (known: root, backend, frontend)',
-    ]);
-  });
-});
-
 describe('a missing clone blocks only the changes that name it', () => {
   // @scenario metarepo/test-discovery :: Archive blocked by a named missing clone
   test('a plan row on a missing clone blocks the archive', () => {
@@ -790,10 +761,9 @@ describe('E2E in a meta-repository', () => {
   const CAP_PATH = 'orders/order-flow';
 
   // @scenario metarepo/e2e :: Skipped stage without interface passes
-  test('a clarify-ai-qa change with the stage skipped and no e2e case passes', () => {
+  test('a clarify change with the stage skipped and no scenario listed for E2E passes', () => {
     const root = metarepo();
-    const cases = [{ scenario: ORDER, name: 'Order with one item', labels: 'automated', level: 'integration', repository: 'backend' }];
-    writeChange(root, [[ORDER, 'integration', 'backend']], { schema: 'clarify-ai-qa', cases, e2e: SKIPPED_STAGE });
+    writeChange(root, [[ORDER, 'integration', 'backend']], { schema: 'clarify', e2e: SKIPPED_STAGE });
     assert.deepEqual(e2eErrors(root), []);
     assert.deepEqual(e2eErrors(root, 'format'), []);
   });
@@ -1499,7 +1469,8 @@ describe('the meta-repository protocol', () => {
   test('the E2E question is asked only for a change that touches the web interface', () => {
     const text = protocol();
     assert.match(text, /ask the E2E question only when the change touches the web interface/i);
-    assert.match(text, /in the Main round on the clarify family and before the first task on `lean`/);
+    assert.match(text, /in the Main round on `clarify` and before the first task on `lean`/);
+    assert.doesNotMatch(text, /clarify family|test-case schemas/);
     assert.match(text, /`Mode: skipped`[^.]*does not touch the web interface/);
   });
 

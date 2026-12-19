@@ -1,14 +1,12 @@
-// Text tests for change fewer-e2e-tests (design D6, D7): which scenarios and cases get E2E on changes stamped 0.9.0
-// or later, the 1–3 guide, the AI QA reviewer's finding for an unneeded `e2e` label, the never-delete rule until the
-// archive, the pruning after the archive (openspec/protocols/e2e.md §13) and the command /sdd:e2e-prune. They read
-// the kit text under kit/ and check that each rule is stated where the agent reads it.
+// Text tests for change fewer-e2e-tests (design D6, D7): which scenarios get E2E on changes stamped 0.9.0 or later,
+// the 1–3 guide, the never-delete rule until the archive, the pruning after the archive (openspec/protocols/e2e.md
+// §13) and the command /sdd:e2e-prune. They read the kit text under kit/ and check that each rule is stated where the
+// agent reads it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkTestCases } from '../kit/openspec/tooling/checks/check-test-cases.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const kit = (...p) => readFileSync(join(REPO, 'kit', ...p), 'utf8');
@@ -22,10 +20,6 @@ function section(raw, file, n, title) {
 }
 const E2E = kit('openspec', 'protocols', 'e2e.md');
 const e2e = (n, title) => section(E2E, 'e2e.md', n, title);
-const TC = kit('openspec', 'protocols', 'test-cases.md');
-const labels = () => section(TC, 'test-cases.md', 2, 'Writing test cases');
-const REVIEW = flat(kit('openspec', 'protocols', 'review-test-cases.md'));
-const AGENT = flat(kit('claude', 'agents', 'test-cases-reviewer.md'));
 const pruning = () => e2e(13, 'Pruning after the archive');
 const COMMAND_FILE = ['claude', 'commands', 'sdd', 'e2e-prune.md'];
 
@@ -94,100 +88,6 @@ describe('e2e/tests: E2E tests are deleted only by pruning', () => {
   });
 });
 
-describe('test-cases/document: the e2e label', () => {
-  const RULE = /On a change stamped 0\.9\.0 or later a case carries `e2e` only when it checks the frontend together with the real backend: the main path of the feature, access rights on a screen, or data updated across screens/;
-
-  // @scenario test-cases/document :: Main path labelled e2e
-  test('on 0.9.0 or later the main path through the screen is labelled e2e', () => {
-    assert.match(labels(), RULE);
-    assert.match(labels(), /Labels: automated, e2e/);
-  });
-
-  // @scenario test-cases/document :: Boundary value labelled automated only
-  test('field validation, boundary values, calculation variants, sorting and filters are labelled automated without e2e', () => {
-    assert.match(labels(), /Field validation, boundary values, calculation variants, sorting and filters are labelled `automated` without `e2e`/);
-  });
-
-  // @scenario test-cases/document :: Change stamped before 0.9.0
-  test('a change stamped below 0.9.0 keeps the earlier rule, and the check does not judge the e2e label', () => {
-    assert.match(labels(), /On a change stamped below 0\.9\.0 or without the stamp, `e2e` marks every case whose path goes through the interface/);
-    assert.match(labels(), /no check judges whether a case needs `e2e`/);
-    // check-test-cases on a clarify-ai-qa change stamped 0.8.1 with a boundary case labelled automated, e2e
-    const root = mkdtempSync(join(tmpdir(), 'sdd-kit-prune-tc-'));
-    cpSync(join(REPO, 'fixtures', 'projects', 'ai-qa-good'), root, { recursive: true });
-    cpSync(join(REPO, 'kit', 'openspec'), join(root, 'openspec'), { recursive: true });
-    const dir = join(root, 'openspec', 'changes', 'add-sale-export');
-    writeFileSync(join(dir, '.openspec.yaml'), 'schema: clarify-ai-qa\ncreated: 2026-10-20\nx-sdd-kit: 0.8.1\n');
-    const tcFile = join(dir, 'test-cases.md');
-    const anchor = '#### Case: Draft sale is left out\n';
-    const tc = readFileSync(tcFile, 'utf8');
-    assert.ok(tc.includes(anchor), 'fixture test-cases.md has the case "Draft sale is left out"');
-    const boundary = '#### Case: Export period of exactly 366 days is rejected\nLabels: automated, e2e\n- **Given** an accountant on the export screen\n- **When** the accountant exports the 366 days from 2026-01-01 to 2027-01-01\n- **Then** the export screen shows the message "The period is longer than a year"\n\n';
-    // a stamped change needs a manual reason on the fixture's manual case
-    const manual = '#### Case: Long file name is shown in full\nLabels: manual\n';
-    assert.ok(tc.includes(manual), 'fixture test-cases.md has the manual case "Long file name is shown in full"');
-    writeFileSync(tcFile, tc.replace(anchor, boundary + anchor).replace(manual, `${manual}Manual reason: cannot be automated: a person judges how the name wraps\n`));
-    const r = checkTestCases({ root, change: 'add-sale-export' });
-    const about = r.findings.filter((f) => f.message.includes('Export period of exactly 366 days is rejected'));
-    assert.deepEqual(about, [], JSON.stringify(about));
-    assert.equal(r.ok, true, JSON.stringify(r.findings.filter((f) => f.level === 'error')));
-  });
-});
-
-describe('test-cases/document: more than three e2e cases in a capability', () => {
-  // @scenario test-cases/document :: Four e2e cases
-  test('more than three e2e cases of one capability are shown with their reasons before the stage is complete', () => {
-    assert.match(labels(), /When more than three cases of one capability are labelled `e2e` after the AI review loop, show the developer that capability's `e2e` cases with the reason each one needs E2E, before the stage is complete/);
-  });
-
-  // @scenario test-cases/document :: Three e2e cases
-  test('three or fewer e2e cases need no such list', () => {
-    assert.match(labels(), /With three or fewer there is no such list/);
-  });
-});
-
-describe('test-cases/review: the AI QA reviewer reports an unneeded e2e label', () => {
-  // @scenario test-cases/review :: Validation case labelled e2e
-  test('on 0.9.0 or later an e2e label on a case without the frontend and the real backend is a major finding', () => {
-    assert.match(REVIEW, /\*\*Unneeded `e2e` label\*\* \(changes stamped 0\.9\.0 or later\)/);
-    assert.match(REVIEW, /a case labelled `e2e` that does not check the frontend together with the real backend \(field validation, a boundary value, a calculation variant, sorting or a filter\) is a `major` finding; suggest the label `automated` without `e2e`/);
-    assert.match(REVIEW, /`major` — [^.]*an unneeded `e2e` label/);
-    // the reviewer reads the stamp
-    assert.match(REVIEW, /`openspec\/changes\/<change>\/\.openspec\.yaml` — the kit version stamp `x-sdd-kit`/);
-    assert.match(AGENT, /on a change stamped 0\.9\.0 or later an unneeded `e2e` label is a major finding/);
-  });
-
-  // @scenario test-cases/review :: Label removed in the review loop
-  test('the main agent fixes the finding by removing e2e and keeping automated', () => {
-    assert.match(REVIEW, /For an unneeded `e2e` label, remove `e2e` and keep `automated`/);
-  });
-
-  // @scenario test-cases/review :: Main path labelled e2e
-  test('a case of the main path, access rights on a screen or data across screens keeps its label without a finding', () => {
-    assert.match(REVIEW, /A case of the main path, of access rights on a screen or of data updated across screens keeps its `e2e` label: no finding/);
-  });
-
-  // @scenario test-cases/review :: Change stamped before 0.9.0
-  test('on a change stamped below 0.9.0 the reviewer does not judge the e2e label', () => {
-    assert.match(REVIEW, /On a change stamped below 0\.9\.0 or without the stamp, do not judge the `e2e` label/);
-  });
-
-  // @scenario ui-sources/coverage :: Only e2e case of a UI scenario is not reported
-  test('the only e2e case of a scenario that a built element names is not reported', () => {
-    assert.match(REVIEW, /Never report the `e2e` label of the only `e2e` case of a scenario that an `in scope` or `mock` element of `ui-inventory\.md` names: the test-case check requires it/);
-    assert.match(REVIEW, /`openspec\/changes\/<change>\/ui-inventory\.md` — in UI mode/);
-    assert.match(AGENT, /except the only `e2e` case of a scenario that a built UI element names/);
-    // the UI rule says the same, by stamp
-    const ui = flat(kit('openspec', 'protocols', 'ui-inventory.md'));
-    assert.match(ui, /on a change stamped 0\.9\.0 or later at least one test case under a scenario that a built element names carries the `e2e` label/);
-    assert.match(ui, /on a change stamped below 0\.9\.0 or without the stamp every test case under such a scenario carries it/i);
-    for (const schema of ['clarify-ai-qa', 'clarify-qa']) {
-      const instr = flat(kit('openspec', 'schemas', schema, 'schema.yaml'));
-      assert.match(instr, /on a change stamped 0\.9\.0 or later at least one case under a scenario that an `in scope` or `mock` element of `ui-inventory\.md` names carries `e2e`/, schema);
-    }
-  });
-});
-
 describe('e2e/pruning: keep and delete', () => {
   // @scenario e2e/pruning :: Access-rights test not on the main path
   test('keep is the main path of each capability; an access-rights test off the main path goes under delete with its coverage', () => {
@@ -199,6 +99,14 @@ describe('e2e/pruning: keep and delete', () => {
   // @scenario e2e/pruning :: Keep and delete shown together
   test('both groups are shown in one message before any file changes', () => {
     assert.match(pruning(), /Show the developer both groups, keep and delete, in one message before any file changes/);
+  });
+});
+
+describe('e2e/pruning: coverage below the interface', () => {
+  // @scenario e2e/pruning :: Same behaviour without the reference
+  test('only a test outside the Tests: folder with the same @scenario reference covers a test to delete', () => {
+    assert.match(pruning(), /Only a test outside the `Tests:` folder that carries the same `@scenario` reference covers it: a backend test of the same behaviour without the reference, or another E2E test with the reference, does not/);
+    assert.doesNotMatch(E2E, /@case/);
   });
 });
 
@@ -242,7 +150,7 @@ describe('e2e/pruning: what is deleted and how', () => {
   test('every kept test gets the @regression tag, keeping what it checks and its reference', () => {
     assert.match(pruning(), /Every kept test gets the Playwright tag `@regression`, in its title or in its `tag` option/);
     assert.match(pruning(), /a test that already carries it is left as it is/);
-    assert.match(pruning(), /Never change what a kept test checks or its `@case` \/ `@scenario` reference/);
+    assert.match(pruning(), /Never change what a kept test checks or its `@scenario` reference/);
     assert.match(pruning(), /\{ tag: '@regression' \}/);
   });
 

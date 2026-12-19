@@ -1,8 +1,7 @@
 <!-- sdd-kit: managed file. Do not edit; local changes are overwritten on kit update. -->
 # Autonomous apply protocol
 
-Applies to the implementation of changes on the `clarify`, `clarify-ai-qa`, `clarify-qa` and `lean` schemas that
-carry the kit version stamp: the line `x-sdd-kit: <version>` in the change's `.openspec.yaml`, which the kit
+Applies to the implementation of changes on the `clarify` and `lean` schemas that carry the kit version stamp: the line `x-sdd-kit: <version>` in the change's `.openspec.yaml`, which the kit
 writes with the first artifact of a new change. A change without the stamp started under older kit rules:
 finish it as its tasks say (its manual checks stay tasks, and it needs no `apply-report.md`).
 
@@ -72,7 +71,7 @@ until the developer has chosen.
 ## 3. A single check that cannot run
 
 When the application starts with the project's instructions but one check still cannot be run — for example a
-case requires an SMS to arrive on a real phone — do not stop: record it under "Not verified automatically" in
+scenario requires an SMS to arrive on a real phone — do not stop: record it under "Not verified automatically" in
 `apply-report.md` with the cause and go on with the next task. The developer agrees to it in the consent list
 (§8).
 
@@ -90,7 +89,7 @@ the Main round (`openspec/protocols/planning.md`) and writes the same record. Be
 start check again: go on with the first task. When it prints `failed` or `none` (the early check failed, was
 skipped or never ran), run the start check as below, including the question when the instructions do not say how
 to start the application. Only a `clarify` change stamped 0.7.0 or later can have a check from right after the
-Main round; every other change (a `lean` change, a test-case schema, an older stamp) runs the start check here.
+Main round; every other change (a `lean` change, an older stamp) runs the start check here.
 
 **How.**
 
@@ -110,11 +109,11 @@ stack starts but its published ports are refused — and offer the ways the deve
 
 - **E2E stage** — three ways: switch it off; fix the cause; skip it deliberately.
   - *Switch it off*: the change goes on as if E2E had not been chosen: `e2e.md` says `Mode: skipped`, and every
-    case labelled `e2e` (on `clarify` and `lean`: every scenario listed for E2E) goes under "Not verified
-    automatically" with the reason "E2E switched off" and a `Consent:` line with the developer's choice.
-  - *Skip it deliberately*: `e2e.md` says `Mode: skipped`, and every case labelled `e2e` goes under "Not verified
-    automatically" with the reason "tests were not run", the cause and a `Consent:` line with the developer's
-    choice.
+    scenario listed for E2E in `e2e.md` goes under "Not verified automatically" with the reason "E2E switched off"
+    and a `Consent:` line with the developer's choice.
+  - *Skip it deliberately*: `e2e.md` says `Mode: skipped`, and every scenario listed for E2E in `e2e.md` goes under
+    "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with the
+    developer's choice.
 - **Integration checks through the stack** — two ways: fix the cause; skip them deliberately. Skipped checks go
   under "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with
   the developer's choice.
@@ -194,12 +193,12 @@ None.
 - own tests — — opus — every test passes
 ```
 
-- **Manual checks**: every `manual` row of the verification plan and every test case labelled `manual`, with
-  its steps, the expected outcome and its reason. Checks of dangerous functions come first, each marked
-  "required before release". A manual check is never a task and never blocks the archive.
+- **Manual checks**: every `manual` row of the verification plan, with its steps, the expected outcome and its
+  reason. Checks of dangerous functions come first, each marked "required before release". A manual check is never
+  a task and never blocks the archive.
 - **Not verified automatically**: every check that should have been automated but was not verified: single
-  checks that could not run (§3), checks skipped after a failed start (§4), E2E cases accepted at the stop
-  after the fix attempts, and, when E2E is skipped, every case labelled `e2e`. Each entry has its reason; the
+  checks that could not run (§3), checks skipped after a failed start (§4), E2E scenarios accepted at the stop
+  after the fix attempts, and, when E2E is skipped, every scenario listed for E2E. Each entry has its reason; the
   entries agreed by the developer carry `Consent:`.
 - **Weakened tests**: §6.
 - **Subagent runs**: on a change implemented through subagents, one line per subagent run and one for your end run
@@ -207,9 +206,9 @@ None.
   `- <group | fix: <what> | own tests | full suite> — <tasks> — <model> — <test result>`. The group is its number and
   name; a replacement subagent gets its own line; `full suite` only for a full suite the developer asked for. The
   section is optional: it is never checked and never blocks the archive.
-- An empty section says `None.`. Entries are `### <capability-path> :: <scenario or case name>` (for weakened
-  tests `### <test file> :: <test name>` or `### <file> :: lint rule <rule>`) with the lines `Reason:`,
-  `Steps:`, `Expected:`, `Change:` and `Consent:` as above.
+- An empty section says `None.`. Entries are `### <capability-path> :: <scenario name>` (for weakened tests
+  `### <test file> :: <test name>` or `### <file> :: lint rule <rule>`) with the lines `Reason:`, `Steps:`,
+  `Expected:`, `Change:` and `Consent:` as above.
 - Check it with `node openspec/tooling/checks/check-apply-report.mjs --change <name>` (the kit also runs it after
   every write of the file).
 

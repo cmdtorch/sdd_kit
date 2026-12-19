@@ -15,7 +15,7 @@ import { makeReport, skippedReport, findingsFor, runCli, isMain, UsageError } fr
 const CHECK = 'check-grounding';
 const USAGE = `Usage: check-grounding --change <name> [--file proposal.md|design.md] [--root <dir>] [--json]
 
-Checks source tags in proposal.md and design.md of a clarify-family change (clarify, clarify-ai-qa, clarify-qa).`;
+Checks source tags in proposal.md and design.md of a clarify change.`;
 
 export const FILES = ['proposal.md', 'design.md'];
 const TAG = /\[(Q\d+|D\d+|U\d+|desc|assumption)\]/g;

@@ -410,58 +410,87 @@ describe('E2E stage after install', () => {
   });
 });
 
-describe('test-case schemas after install', { skip: cliSkipReason() }, () => {
-  const QA_FILES = [
+describe('the review run-limit hook after an update', () => {
+  test('an update from a kit where the run-limit hook had another name deletes the old file and registers review-run-limit', async () => {
+    const root = pilot();
+    const oldKit = mkdtempSync(join(tmpdir(), 'sdd-kit-old-src-'));
+    cpSync(join(REPO, 'kit'), oldKit, { recursive: true });
+    const hooks = join(oldKit, 'openspec/tooling/hooks');
+    renameSync(join(hooks, 'review-run-limit.mjs'), join(hooks, 'old-run-limit.mjs'));
+    const fragment = join(oldKit, 'claude-settings.fragment.json');
+    writeFileSync(fragment, readFileSync(fragment, 'utf8').replaceAll('hooks/review-run-limit.mjs', 'hooks/old-run-limit.mjs'));
+    await install(opts(root, { kitDir: oldKit }));
+    assert.ok(existsSync(join(root, 'openspec/tooling/hooks/old-run-limit.mjs')));
+    assert.match(read(root, '.claude/settings.json'), /hooks\/old-run-limit\.mjs/);
+
+    const r = await install(opts(root));
+    assert.equal(r.files.find((f) => f.rel === 'openspec/tooling/hooks/old-run-limit.mjs')?.op, 'delete');
+    assert.ok(!existsSync(join(root, 'openspec/tooling/hooks/old-run-limit.mjs')), 'the old hook file is deleted');
+    assert.ok(existsSync(join(root, 'openspec/tooling/hooks/review-run-limit.mjs')));
+    const settings = read(root, '.claude/settings.json');
+    assert.doesNotMatch(settings, /old-run-limit/, 'the old hook entry is replaced');
+    assert.equal((settings.match(/hooks\/review-run-limit\.mjs/g) || []).length, 1, 'the new hook is registered once');
+  });
+});
+
+describe('kit schemas and starter hooks after install', { skip: cliSkipReason() }, () => {
+  const STARTER_FILES = [
+    'openspec/tooling/hooks/schema-starter.mjs',
+    'openspec/tooling/hooks/review-run-limit.mjs',
+  ];
+  const REMOVED_FILES = [
     '.claude/agents/test-cases-reviewer.md',
     'openspec/protocols/test-cases.md',
     'openspec/protocols/review-test-cases.md',
-    'openspec/tooling/hooks/schema-starter.mjs',
-    'openspec/tooling/hooks/test-cases-run-limit.mjs',
     'openspec/tooling/checks/check-test-cases.mjs',
     'openspec/tooling/lib/test-cases.mjs',
-    'openspec/schemas/clarify-ai-qa/templates/test-cases.md',
-    'openspec/schemas/clarify-qa/templates/test-cases.md',
+    'openspec/schemas/clarify-ai-qa',
+    'openspec/schemas/clarify-qa',
   ];
   const hookGroup = (settings, hook) => settings.hooks.PreToolUse.find((g) => g.hooks.some((h) => h.command.includes(`openspec/tooling/hooks/${hook}.mjs`)));
 
-  // @scenario workflow/test-case-schemas :: Both schemas are available after install
-  test('the real CLI lists both test-case schemas; agent, protocols and hooks are installed, registered and removed again', async () => {
+  test('the real CLI lists clarify and lean and no removed schema; the starter hooks are installed, registered and removed again', async () => {
     const root = pilot();
     const r = await install(opts(root));
     assert.equal(r.lint.ok, true, JSON.stringify(r.lint.findings));
 
     const names = openspecJson(root, ['schemas']).map((s) => s.name);
-    for (const s of ['clarify', 'lean', 'clarify-ai-qa', 'clarify-qa']) assert.ok(names.includes(s), `${s} missing in ${names.join(', ')}`);
+    for (const s of ['clarify', 'lean']) assert.ok(names.includes(s), `${s} missing in ${names.join(', ')}`);
+    for (const s of ['clarify-ai-qa', 'clarify-qa']) assert.ok(!names.includes(s), `${s} is still listed`);
 
     const manifest = JSON.parse(read(root, 'openspec/tooling/kit-manifest.json'));
-    for (const f of QA_FILES) {
+    for (const f of STARTER_FILES) {
       assert.ok(existsSync(join(root, f)), `${f} is installed`);
       assert.ok(f in manifest.files, `${f} is tracked by the manifest`);
     }
+    for (const f of REMOVED_FILES) {
+      assert.equal(existsSync(join(root, f)), false, `${f} is not installed`);
+      assert.ok(!Object.keys(manifest.files).some((k) => k === f || k.startsWith(`${f}/`)), `${f} is not in the manifest`);
+    }
     const settings = JSON.parse(read(root, '.claude/settings.json'));
     assert.equal(hookGroup(settings, 'schema-starter')?.matcher, 'Bash');
-    assert.equal(hookGroup(settings, 'test-cases-run-limit')?.matcher, 'Agent|Task');
-    assert.ok(settings.permissions.allow.includes('Bash(node openspec/tooling/checks/check-test-cases.mjs *)'));
+    assert.equal(hookGroup(settings, 'review-run-limit')?.matcher, 'Agent|Task');
+    assert.ok(!settings.permissions.allow.some((a) => a.includes('check-test-cases')), 'no permission for the removed check');
     assert.deepEqual(status({ target: root }).files, [], 'status: every kit file is present and unedited');
 
-    // update from a kit without the stage: the files, manifest entries and hook groups come back
-    const old = { ...settings, hooks: { ...settings.hooks, PreToolUse: settings.hooks.PreToolUse.filter((g) => !/schema-starter|test-cases-run-limit/.test(JSON.stringify(g))) } };
+    // update from a kit without the hooks: the files, manifest entries and hook groups come back
+    const old = { ...settings, hooks: { ...settings.hooks, PreToolUse: settings.hooks.PreToolUse.filter((g) => !/schema-starter|review-run-limit/.test(JSON.stringify(g))) } };
     writeFileSync(join(root, '.claude/settings.json'), JSON.stringify(old, null, 2) + '\n');
-    for (const f of QA_FILES) {
+    for (const f of STARTER_FILES) {
       rmSync(join(root, f));
       delete manifest.files[f];
     }
     writeFileSync(join(root, 'openspec/tooling/kit-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
     await install(opts(root));
     const updated = JSON.parse(read(root, '.claude/settings.json'));
-    assert.ok(hookGroup(updated, 'schema-starter') && hookGroup(updated, 'test-cases-run-limit'), 'update registers both hooks');
+    assert.ok(hookGroup(updated, 'schema-starter') && hookGroup(updated, 'review-run-limit'), 'update registers both hooks');
     const manifest2 = JSON.parse(read(root, 'openspec/tooling/kit-manifest.json'));
-    for (const f of QA_FILES) assert.ok(existsSync(join(root, f)) && f in manifest2.files, `${f} is restored by update`);
+    for (const f of STARTER_FILES) assert.ok(existsSync(join(root, f)) && f in manifest2.files, `${f} is restored by update`);
 
     uninstall({ target: root });
-    for (const f of QA_FILES) assert.equal(existsSync(join(root, f)), false, `${f} is removed by uninstall`);
+    for (const f of STARTER_FILES) assert.equal(existsSync(join(root, f)), false, `${f} is removed by uninstall`);
     const after = read(root, '.claude/settings.json');
-    assert.doesNotMatch(after, /schema-starter|test-cases-run-limit|check-test-cases/);
+    assert.doesNotMatch(after, /schema-starter|review-run-limit|check-test-cases/);
   });
 });
 
@@ -655,5 +684,131 @@ describe('the Hub MCP server in .mcp.json', () => {
     const r = await install(opts(root, { dryRun: true }));
     assert.equal(r.plan.mcp, 'create');
     assert.deepEqual(snapshot(root), snap);
+  });
+});
+
+describe('update stops on open changes of a removed schema', () => {
+  /** A copy of the kit that says it is the given version. */
+  function kitAt(version) {
+    const kit = mkdtempSync(join(tmpdir(), 'sdd-kit-src-'));
+    cpSync(join(REPO, 'kit'), kit, { recursive: true });
+    const p = join(kit, 'openspec/tooling/kit.json');
+    writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p, 'utf8')), kitVersion: version }, null, 2) + '\n');
+    return kit;
+  }
+  /** A pilot-shaped project with kit 0.11.0 installed. */
+  async function projectAt0110() {
+    const root = pilot();
+    await install(opts(root, { kitDir: kitAt('0.11.0') }));
+    return root;
+  }
+  function addChange(root, path, yaml, files = {}) {
+    const dir = join(root, 'openspec/changes', path);
+    mkdirSync(dir, { recursive: true });
+    if (yaml !== null) writeFileSync(join(dir, '.openspec.yaml'), yaml);
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  }
+  const kitVersion = (root) => JSON.parse(read(root, 'openspec/tooling/kit.json')).kitVersion;
+  /** `sdd-kit update` through the command line, without the OpenSpec CLI. */
+  const cliUpdate = (root, kit, extra = []) =>
+    spawnSync('node', [join(REPO, 'installer/sdd-kit.mjs'), 'update', '--target', root, '--kit-dir', kit, '--skip-openspec', ...extra], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const HOW = /archive it first, or switch it to `?clarify`?[^\n]*delete its test-cases\.md/;
+
+  // @scenario kit/openspec-cli :: Open change on a removed schema stops the update
+  test('an open change on clarify-qa stops update --yes before any write, names the change and says how to go on', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'add-export', 'schema: clarify-qa\ncreated: 2026-12-01\n', { 'test-cases.md': '# Test cases\n' });
+    const snap = snapshot(root);
+    const r = cliUpdate(root, kitAt('0.12.0'), ['--yes']);
+    assert.notEqual(r.status, 0, r.stdout);
+    const out = r.stdout + r.stderr;
+    assert.match(out, /add-export/);
+    assert.match(out, HOW);
+    assert.deepEqual(snapshot(root), snap);
+    assert.equal(kitVersion(root), '0.11.0');
+  });
+
+  // @scenario kit/openspec-cli :: Archived change on a removed schema does not stop the update
+  test('an archived change on clarify-ai-qa does not stop the update and stays unchanged', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'archive/2026-11-20-sale-export', 'schema: clarify-ai-qa\ncreated: 2026-11-01\n', { 'test-cases.md': '# Test cases\n', 'proposal.md': '# Proposal\n' });
+    const before = Object.entries(snapshot(root)).filter(([k]) => k.startsWith('openspec/changes/archive/'));
+    const r = await install(opts(root, { kitDir: kitAt('0.12.0'), command: 'update' }));
+    assert.equal(r.kitVersion, '0.12.0');
+    assert.equal(kitVersion(root), '0.12.0');
+    assert.deepEqual(Object.entries(snapshot(root)).filter(([k]) => k.startsWith('openspec/changes/archive/')), before);
+  });
+
+  // @scenario kit/openspec-cli :: Every open change on a removed schema is named
+  test('every open change on a removed schema is named, a change on clarify is not', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'add-export', 'schema: clarify-ai-qa\n');
+    addChange(root, 'add-refunds', 'schema: clarify-qa\n');
+    addChange(root, 'fix-totals', 'schema: clarify\n');
+    const snap = snapshot(root);
+    const r = cliUpdate(root, kitAt('0.12.0'), ['--yes']);
+    assert.notEqual(r.status, 0, r.stdout);
+    const out = r.stdout + r.stderr;
+    assert.match(out, /add-export/);
+    assert.match(out, /add-refunds/);
+    assert.doesNotMatch(out, /fix-totals/);
+    assert.deepEqual(snapshot(root), snap);
+    assert.equal(kitVersion(root), '0.11.0');
+  });
+
+  // @scenario kit/openspec-cli :: Switched change no longer stops the update
+  test('a change switched to clarify without its test-cases.md no longer stops the update', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'add-export', 'schema: clarify-qa\n', { 'test-cases.md': '# Test cases\n' });
+    const kit = kitAt('0.12.0');
+    assert.notEqual(cliUpdate(root, kit, ['--yes']).status, 0);
+    writeFileSync(join(root, 'openspec/changes/add-export/.openspec.yaml'), 'schema: clarify\n');
+    rmSync(join(root, 'openspec/changes/add-export/test-cases.md'));
+    const r = cliUpdate(root, kit, ['--yes']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(kitVersion(root), '0.12.0');
+  });
+
+  // @scenario kit/openspec-cli :: Update without --yes stops the same way
+  test('update without --yes stops the same way, without a question', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'add-export', 'schema: clarify-qa\n');
+    // without a questions language the update would ask for it: the guard must stop before that question
+    const cfg = join(root, 'openspec/config.yaml');
+    const withLang = readFileSync(cfg, 'utf8');
+    assert.match(withLang, /^\s*- Questions language:/m);
+    const noLang = withLang.replace(/^\s*- Questions language:.*\n/m, '');
+    assert.doesNotMatch(noLang, /Questions language:/);
+    writeFileSync(cfg, noLang);
+    const snap = snapshot(root);
+    const asked = [];
+    const io = { ask: async (q) => { asked.push(q); return ''; }, say: () => {} };
+    await assert.rejects(
+      install({ target: root, skipOpenspec: true, kitDir: kitAt('0.12.0'), command: 'update', interactive: true, io }),
+      (e) => /add-export/.test(e.message) && HOW.test(e.message),
+    );
+    assert.deepEqual(asked, [], 'no question is asked');
+    const r = cliUpdate(root, kitAt('0.12.0'));
+    assert.notEqual(r.status, 0, r.stdout);
+    assert.match(r.stdout + r.stderr, /add-export/);
+    assert.deepEqual(snapshot(root), snap);
+    assert.equal(kitVersion(root), '0.11.0');
+  });
+
+  // @scenario kit/openspec-cli :: Change without a readable schema does not stop the update
+  test('a change without .openspec.yaml or without a schema line does not stop the update', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'draft-a', null, { 'proposal.md': '# Draft\n' });
+    addChange(root, 'draft-b', 'created: 2026-12-01\n');
+    const r = cliUpdate(root, kitAt('0.12.0'), ['--yes']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(kitVersion(root), '0.12.0');
+  });
+
+  test('install is not guarded', async () => {
+    const root = await projectAt0110();
+    addChange(root, 'add-export', 'schema: clarify-qa\n');
+    const r = await install(opts(root, { kitDir: kitAt('0.12.0'), command: 'install' }));
+    assert.equal(r.kitVersion, '0.12.0');
   });
 });

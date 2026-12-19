@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // sdd-kit: managed file. Do not edit; local changes are overwritten on kit update.
-// check-e2e — the E2E stage record `e2e.md` of a change (openspec/protocols/e2e.md), on all kit schemas
-// (clarify, clarify-ai-qa, clarify-qa, lean).
+// check-e2e — the E2E stage record `e2e.md` of a change (openspec/protocols/e2e.md), on the kit schemas.
 //
 // --mode format (default; run after e2e.md is written): the format of e2e.md — the mode is real backend,
 //   stubbed backend or skipped; unless skipped, the E2E test folder ("Tests:") and how the application is
@@ -13,16 +12,14 @@
 //   has nothing to check.
 // --change archive/<name> checks an archived change, in format mode only (the pruning record); archive mode
 //   there is a usage error. Nothing else of the kit looks at archived changes.
-// --mode archive (run by the archive gate): the decision — on clarify-ai-qa / clarify-qa e2e.md is
-//   required (the E2E decision is missing without it); on clarify / lean a change without e2e.md does not
-//   use E2E; then the format checks, plus, unless E2E is skipped:
-//   coverage — on clarify-ai-qa / clarify-qa every test case labelled `e2e` (test-cases.md), on clarify /
-//     lean every scenario under "## Scenarios" (which must exist in the delta specs), has a test in the E2E
-//     test folder that references it (@case / @scenario); tests outside the folder do not count;
+// --mode archive (run by the archive gate): a change without e2e.md does not use E2E; otherwise the format
+//   checks, plus, unless E2E is skipped:
+//   coverage — every scenario under "## Scenarios" (which must exist in the delta specs) has a test in the E2E
+//     test folder that references it (@scenario); tests outside the folder do not count;
 //   runs — at least one run recorded by e2e-run.mjs in e2e-runs.json; a run used for a result has
 //     retries 0; project files did not change after the latest run (unless that state is listed under
 //     "## No new run needed");
-//   results — every covered case or scenario that is not under "## Accepted cases" has a valid passed
+//   results — every covered scenario that is not under "## Accepted cases" has a valid passed
 //     latest result. A result is valid while project files outside the test folder are unchanged since its
 //     run (or the current state is listed under "## No new run needed"), its own test file is unchanged, and
 //     every shared file of the test folder is unchanged. A file some test lives or lived in, recorded by a run
@@ -33,17 +30,17 @@
 //     screenshots there is no visual check.
 // Meta-repository changes (x-sdd-kit-metarepo: true; openspec/protocols/metarepo.md), both modes: the E2E test
 //   folder is a folder of the root outside every clone of openspec/clones. Archive mode: every plan row with
-//   the level `e2e` counts like a scenario listed under "## Scenarios" (on every kit schema, the test-case
-//   schemas included), and such a row in a change without e2e.md is an error. With `Mode: skipped` the archive
+//   the level `e2e` counts like a scenario listed under "## Scenarios", and such a row in a change without e2e.md
+//   is an error. With `Mode: skipped` the archive
 //   gate asks for an agreed entry of "Not verified automatically" for each of them (e2ePlanRows).
 // Skipped for schemas outside the kit.
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseE2eRecord, E2E_FILE, MODES, SKIPPED, SCREEN_RESULTS, ACCEPTED, DIFFERENCES, PRUNING_STATUSES, PRUNING_KINDS } from '../lib/e2e-record.mjs';
 import { RUNS_FILE, normFolder, projectState, readRuns, recordedTestFiles, stateId } from '../lib/e2e-runs.mjs';
-import { e2eItems, e2ePlanRows, folderRefs, filesOfItem, refKeyword } from '../lib/e2e-items.mjs';
+import { e2eItems, e2ePlanRows, folderRefs, filesOfItem, itemReference } from '../lib/e2e-items.mjs';
 import { scanUiFolder, isUiMode, UI_DIR } from '../lib/ui-inventory.mjs';
-import { changeDir, changeSchema, readChangeFile, isKitSchema, hasTestCases, KIT_SCHEMAS } from '../lib/project.mjs';
+import { changeDir, changeSchema, readChangeFile, isKitSchema, KIT_SCHEMAS } from '../lib/project.mjs';
 import { readClones, followsMetarepo } from '../lib/clones.mjs';
 import { makeReport, skippedReport, findingsFor, runCli, isMain, UsageError } from '../lib/report.mjs';
 
@@ -148,19 +145,19 @@ const needsE2e = ({ record: r }) => MODES.includes(r.mode) && r.mode !== SKIPPED
 const RUN_HINT = (change) => `run the E2E tests with \`node openspec/tooling/bin/e2e-run.mjs --change ${change}\``;
 
 /**
- * The cases or scenarios that need an E2E test (design D4) and their tests in the test folder. Sets
- * ctx.folder and ctx.items: [{kind: 'case'|'scenario', capability, name, label}] (only items with a test).
+ * The scenarios that need an E2E test (design D4) and their tests in the test folder. Sets ctx.folder and
+ * ctx.items: [{capability, name, label}] (only items with a test).
  */
 function checkCoverage(ctx) {
   ctx.items = [];
   if (!needsE2e(ctx)) return;
-  const { root, change, schema, file, record: r, f } = ctx;
+  const { root, change, file, record: r, f } = ctx;
   const folder = (ctx.folder = normFolder(r.tests));
   const abs = join(root, folder);
   if (!folder || !existsSync(abs) || !statSync(abs).isDirectory()) {
     f.error(file, r.testsLine, `the E2E test folder "${r.tests}" does not exist`, 'write the E2E tests of the change in that folder, or fix "Tests:"');
   }
-  const { items, unknown } = e2eItems(root, change, r, schema);
+  const { items, unknown } = e2eItems(root, change, r);
   for (const s of unknown) {
     f.error(file, s.line, `listed scenario "${s.scenario}" (${s.capability}) is not a scenario of the change's delta specs`, 'use the exact capability path and scenario name of a delta spec, or remove the line');
   }
@@ -170,15 +167,13 @@ function checkCoverage(ctx) {
       ctx.items.push(item);
       continue;
     }
-    f.error(file, null, `${item.label} has no E2E test: no test in ${folder}/ references it (tests outside the E2E test folder do not count)`, `write its E2E test in ${folder}/ with "${refKeyword(item.kind)} ${item.capability} :: ${item.name}" above it`);
+    f.error(file, null, `${item.label} has no E2E test: no test in ${folder}/ references it (tests outside the E2E test folder do not count)`, `write its E2E test in ${folder}/ with "${itemReference(item)}" above it`);
   }
 }
 
-/** Whether a recorded test references an item. */
+/** Whether a recorded test references an item by @scenario. */
 function references(test, item) {
-  const refs = test.refs ?? {};
-  if (item.kind === 'case') return (refs.cases ?? []).some((c) => c.capability === item.capability && c.name === item.name);
-  return (refs.scenarios ?? []).some((s) => s.capability === item.capability && s.scenario === item.name);
+  return (test.refs?.scenarios ?? []).some((s) => s.capability === item.capability && s.scenario === item.name);
 }
 
 /** The recorded runs, retries 0, and the validity of the latest result of every covered item (design D4). */
@@ -297,9 +292,7 @@ export function checkE2e({ root, change, mode = 'format' }) {
   const file = join(dir, E2E_FILE);
   const content = readChangeFile(root, change, E2E_FILE);
   if (content === null) {
-    if (mode === 'archive' && hasTestCases(schema)) {
-      f.error(file, null, `the E2E decision is missing: ${E2E_FILE} does not exist (schema "${schema}" records whether the change needs E2E)`, `write ${E2E_FILE} with "Mode: real backend", "Mode: stubbed backend" or "Mode: skipped" (openspec/protocols/e2e.md)`);
-    } else if (mode === 'archive') {
+    if (mode === 'archive') {
       for (const row of e2ePlanRows(root, change)) {
         f.error(join(dir, 'verification-plan.md'), row.line, `plan row of "${row.scenario}" (${row.capability}) has the level e2e, but the change has no ${E2E_FILE}`, `record the E2E stage in ${E2E_FILE} (openspec/protocols/e2e.md), or plan the scenario at another level`);
       }
@@ -307,7 +300,7 @@ export function checkE2e({ root, change, mode = 'format' }) {
     return makeReport(CHECK, f.list, { change, mode });
   }
 
-  const ctx = { root, change, dir, schema, mode, file, record: parseE2eRecord(content), f };
+  const ctx = { root, change, dir, mode, file, record: parseE2eRecord(content), f };
   for (const step of STEPS[mode]) step(ctx);
   return makeReport(CHECK, f.list, { change, mode });
 }

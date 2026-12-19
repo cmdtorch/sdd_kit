@@ -1,12 +1,12 @@
 # metarepo/test-discovery Specification
 
 ## Purpose
-Defines how the kit finds the marked tests of a meta-repository change inside the declared clones and the root, shows which repository each test belongs to, and counts a test only for the repositories that the verification plan names for its scenario or test case.
+Defines how the kit finds the marked tests of a meta-repository change inside the declared clones and the root, shows which repository each test belongs to, and counts a test only for the repositories that the verification plan names for its scenario.
 
 ## Requirements
 
 ### Requirement: Marked tests are found inside the clones
-In a meta-repository the kit SHALL read scenario markers and case references in every declared clone that exists, by the clone's own git rules: tracked and untracked files count, files it ignores are not read. Its `openspec/` and `.claude/` folders are skipped; `openspec/markers-ignore` patterns are relative to the root and also match clone paths. This holds for the traceability check, the review input and the archive gate.
+In a meta-repository the kit SHALL read scenario markers in every declared clone that exists, by the clone's own git rules: tracked and untracked files count, files it ignores are not read. Its `openspec/` and `.claude/` folders are skipped; `openspec/markers-ignore` patterns are relative to the root and also match clone paths. This holds for the traceability check, the review input and the archive gate.
 
 #### Scenario: Committed test in a clone closes a scenario
 - **GIVEN** a meta-repository whose root ignores `repos/*`, and a committed test in `repos/backend` with the marker of "Order is created"
@@ -86,14 +86,6 @@ For a `unit` or `integration` row the traceability check and the archive gate SH
 - **GIVEN** a plan row with repository `root` and its marked test in `checks/test_rules.py` of the root
 - **WHEN** `check-traceability --markers` runs on the change
 - **THEN** the scenario has a test
-
-### Requirement: Automated test cases name their repository
-On the test-case schemas in a meta-repository, the *Test case coverage* table of the plan (one row per `automated` case) SHALL have a *Repository* column with the same rules as the scenario rows, and a case reference SHALL count only in a repository that its row names.
-
-#### Scenario: Case reference in the wrong repository does not count
-- **GIVEN** a `clarify-ai-qa` change whose coverage row for the case "Empty order list" names `backend`, and the only test with its case reference in `repos/frontend`
-- **WHEN** `check-traceability --markers` runs on the change
-- **THEN** it reports that "Empty order list" has no test in `backend`
 
 ### Requirement: A missing clone blocks only the changes that name it
 When a declared clone is missing, the traceability check and the archive gate SHALL report it as missing for each plan row, coverage row or task group of the change that names it, and the archive SHALL be blocked. A missing clone that the change does not name SHALL NOT block its archive.

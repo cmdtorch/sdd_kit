@@ -16,8 +16,8 @@ their scenario markers, at most two fix attempts on a failing test. The main age
 - Ask the developer nothing. On any stop of `openspec/protocols/apply.md` §2 (requirement gap, test still
   failing after two attempts, environment, consent, outside the plan), stop and write a stop report: what, why,
   what you need.
-- Edit no planning artifact (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`,
-  test cases) and not `tasks.md`; the main agent checks off tasks.
+- Edit no planning artifact (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`) and
+  not `tasks.md`; the main agent checks off tasks.
 - No commits, branches, stashes or worktrees.
 - Run only the test files of your work: on a task group the test files you create or change and the existing test
   files of the code you change; on a fix the test files of the fix, or only the failed tests. Use the commands of

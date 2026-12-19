@@ -1,6 +1,5 @@
 // UI screenshots as requirement sources: the inventory parser, the UI-mode detection and the stages of
-// check-ui (openspec/changes/add-ui-sources, design D1–D3), plus `[U<n>]` tags in check-grounding and the
-// `e2e` label in check-test-cases (D5).
+// check-ui (openspec/changes/add-ui-sources, design D1–D3), plus `[U<n>]` tags in check-grounding.
 // Every test builds a small change in a temp project and writes tiny generated images into `sources/ui/`.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +12,6 @@ import { execFileSync } from 'node:child_process';
 import { parseInventory, scanUiFolder, isUiMode } from '../kit/openspec/tooling/lib/ui-inventory.mjs';
 import { checkUi, UI_STAGES, uiStageFor } from '../kit/openspec/tooling/checks/check-ui.mjs';
 import { checkGrounding } from '../kit/openspec/tooling/checks/check-grounding.mjs';
-import { checkTestCases } from '../kit/openspec/tooling/checks/check-test-cases.mjs';
 import { checkAnswers } from '../kit/openspec/tooling/checks/check-answers.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -578,7 +576,7 @@ describe('command line', () => {
   });
 });
 
-// --- later stages: coverage, design screens, task links (design D3) and e2e labels (D5) -----------
+// --- later stages: coverage, design screens and task links (design D3) -----------
 
 const SCENARIOS = ['Export starts', 'Share is not available yet', 'Successful export', 'Empty period'];
 /** Writes the delta spec inventory/orders-export with the given scenario names. */
@@ -608,19 +606,26 @@ function rescreen({ dir, fingerprints }, screens) {
 }
 
 describe('stage for each artifact (for the hooks)', () => {
-  const ARTIFACTS = ['clarifications', 'proposal', 'specs', 'test-cases', 'design', 'verification-plan', 'tasks'];
-  test('clarify family: base up to the test cases, then design, plan, tasks', () => {
-    for (const schema of ['clarify', 'clarify-ai-qa', 'clarify-qa']) {
-      const tc = schema === 'clarify' ? null : 'base';
-      assert.deepEqual(ARTIFACTS.map((a) => uiStageFor(schema, a)), [null, 'base', 'base', tc, 'design', 'plan', 'tasks'], schema);
-    }
+  const ARTIFACTS = ['clarifications', 'proposal', 'specs', 'design', 'verification-plan', 'tasks'];
+  test('clarify: base for the proposal and the specs, then design, plan, tasks', () => {
+    assert.deepEqual(ARTIFACTS.map((a) => uiStageFor('clarify', a)), [null, 'base', 'base', 'design', 'plan', 'tasks']);
   });
   test('lean: coverage from the verification plan, no design', () => {
-    assert.deepEqual(ARTIFACTS.map((a) => uiStageFor('lean', a)), [null, 'base', 'base', null, null, 'design', 'tasks']);
+    assert.deepEqual(ARTIFACTS.map((a) => uiStageFor('lean', a)), [null, 'base', 'base', null, 'design', 'tasks']);
   });
-  test('other schemas have no UI stage', () => {
+  test('other schemas have no UI stage, also the removed test-case schemas', () => {
     assert.equal(uiStageFor('spec-driven', 'proposal'), null);
     assert.equal(uiStageFor(null, 'design'), null);
+    for (const schema of ['clarify-ai-qa', 'clarify-qa']) {
+      assert.deepEqual([...ARTIFACTS, 'test-cases'].map((a) => uiStageFor(schema, a)), [null, null, null, null, null, null, null], schema);
+    }
+  });
+  test('a change on a removed test-case schema is skipped by check-ui', () => {
+    for (const schema of ['clarify-ai-qa', 'clarify-qa']) {
+      const r = ui(project({ schema }).root);
+      assert.equal(r.skipped, true, schema);
+      assert.match(r.reason, /UI sources apply to "clarify", "lean"\)$/, schema);
+    }
   });
 });
 
@@ -791,81 +796,6 @@ describe('UI tasks link their screenshots (archive)', () => {
     const { root, dir } = fullProject();
     withTask(dir, `${TASK}\n  Screenshot: \`sources/ui/04-export-modal.png\``);
     assertClean(ui(root, { stage: 'archive' }));
-  });
-});
-
-describe('UI test cases carry the e2e label (check-test-cases)', () => {
-  const CASES = { 'Export starts': 'Click export', 'Share is not available yet': 'Share shows coming soon', 'Successful export': 'Export of two orders', 'Empty period': 'Export of an empty period', 'Totals are rounded': 'Total 0.005 rounds up' };
-  /**
-   * A clarify-ai-qa change with delta specs and a test-cases.md with one case per scenario; `extra` adds more cases
-   * under a scenario ({ scenario: [[case name, labels], ...] }), `stamp` writes the kit version stamp x-sdd-kit.
-   */
-  function tcProject(labels = {}, { extra = {}, stamp = null } = {}) {
-    const p = project({ schema: 'clarify-ai-qa' });
-    if (stamp) writeFileSync(join(p.dir, '.openspec.yaml'), `schema: clarify-ai-qa\ncreated: 2026-10-26\nx-sdd-kit: ${stamp}\n`);
-    withSpecs(p.dir, Object.keys(CASES));
-    const steps = '- **Given** two paid orders in March 2026\n- **When** the accountant opens the orders list\n- **Then** the screen shows the expected result\n';
-    const sections = Object.entries(CASES).map(([sc, name]) => [`### Scenario: ${sc}\n\n#### Case: ${name}\nLabels: ${labels[name] || 'automated, e2e'}\n${steps}`, ...(extra[sc] ?? []).map(([n, l]) => `\n#### Case: ${n}\nLabels: ${l}\n${steps}`)].join(''));
-    writeFileSync(join(p.dir, 'test-cases.md'), `# Test Cases\n\n## inventory/orders-export\n\n${sections.join('\n')}\n## General remarks\n\nNone.\n\n## Spec changes during test-case review\n\nNone.\n\n## Stage result\n\n[Answer]:\n`);
-    return p;
-  }
-  const tc = (root) => checkTestCases({ root, change: CHANGE });
-
-  // @scenario ui-sources/coverage :: UI case without e2e is reported
-  test('a change stamped 0.8.1: a case labelled only automated under a scenario of a built element', () => {
-    const { root } = tcProject({ 'Click export': 'automated' }, { stamp: '0.8.1' });
-    const r = tc(root);
-    assertCaught(r, /test case "Click export".*"open-export".*`e2e` label is required/);
-    assert.equal(errors(r).length, 1, messages(r));
-  });
-
-  // @scenario ui-sources/coverage :: UI case with automated and e2e passes
-  test('a case labelled automated, e2e', () => {
-    const r = tc(tcProject().root);
-    assertClean(r);
-    assert.ok(!errors(r).some((f) => /e2e/.test(f.message)));
-  });
-
-  test('a mock element needs e2e too; a scenario no built element names does not', () => {
-    const { root } = tcProject({ 'Share shows coming soon': 'manual', 'Total 0.005 rounds up': 'automated' });
-    const r = tc(root);
-    assertCaught(r, /test case "Share shows coming soon".*"share-button".*`e2e` label is required/);
-    noErrorAbout(r, 'Total 0.005 rounds up');
-  });
-
-  test('an unstamped change keeps the per-case rule', () => {
-    const { root } = tcProject({ 'Click export': 'automated' }, { extra: { 'Export starts': [['Export of a 367-day period is rejected', 'automated, e2e']] } });
-    assertCaught(tc(root), /test case "Click export".*"open-export".*`e2e` label is required/);
-  });
-
-  // @scenario ui-sources/coverage :: One e2e case per UI scenario is enough
-  test('a change stamped 0.9.0: one e2e case under a scenario of a built element is enough', () => {
-    const { root } = tcProject({ 'Click export': 'automated, e2e' }, { stamp: '0.9.0', extra: { 'Export starts': [['Export period of exactly 366 days is rejected', 'automated']] } });
-    const r = tc(root);
-    assertClean(r);
-    noErrorAbout(r, 'Click export');
-    noErrorAbout(r, 'Export period of exactly 366 days is rejected');
-  });
-
-  // @scenario ui-sources/coverage :: UI scenario without any e2e case is reported
-  test('a change stamped 0.9.0: a scenario of a built element whose cases are all automated only', () => {
-    const { root } = tcProject({ 'Click export': 'automated' }, { stamp: '0.9.0', extra: { 'Export starts': [['Export period of exactly 366 days is rejected', 'automated']] } });
-    const r = tc(root);
-    assertCaught(r, /scenario "Export starts" \(inventory\/orders-export\).*"open-export".*at least one of its cases needs the `e2e` label/);
-    assert.equal(errors(r).length, 1, messages(r));
-    noErrorAbout(r, 'Click export');
-    noErrorAbout(r, 'Export period of exactly 366 days is rejected');
-  });
-
-  test('a change stamped 0.9.0: a mock element needs one e2e case too; a pre-release counts as its base version', () => {
-    const { root } = tcProject({ 'Share shows coming soon': 'automated' }, { stamp: '0.9.0-beta.1' });
-    assertCaught(tc(root), /scenario "Share is not available yet".*"share-button".*at least one of its cases needs the `e2e` label/);
-  });
-
-  test('without screenshots the label is not required', () => {
-    const { root, dir } = tcProject({ 'Click export': 'automated' });
-    for (const [, file] of SHOTS) rmSync(join(dir, 'sources', 'ui', file));
-    assertClean(tc(root));
   });
 });
 

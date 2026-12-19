@@ -29,7 +29,7 @@ const A = `openspec/changes/archive/${ARCHIVED}`;
 const REFUNDS_CAP = 'inventory/refunds';
 const REFUND = 'Refund of a paid sale';
 const EXPORT_CAP = 'inventory/sale-export';
-const caseRef = (cap, name) => `// ${AT}case ${cap} :: ${name}`;
+const scenarioRef = (cap, name) => `// ${AT}scenario ${cap} :: ${name}`;
 
 function write(root, rel, content) {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -48,27 +48,30 @@ const SPECS = {
   export: { file: 'export.spec.ts', title: 'exports the two paid sales of March 2026', line: 5 },
 };
 
+/** The delta spec of one requirement with the scenarios `names`. */
+const delta = (names) => `# Spec Delta\n\n## ADDED Requirements\n\n### Requirement: Refunds\nThe system SHALL refund a paid sale.\n\n${names.map((n) => `#### Scenario: ${n}\n- **WHEN** the clerk acts\n- **THEN** it works\n`).join('\n')}`;
+
 /**
- * A temp git project: the open clarify-ai-qa change `add-refunds` with the e2e case "Refund of a paid sale" and its
- * test e2e/refunds.spec.ts, and the archived change whose runs recorded e2e/export.spec.ts and
+ * A temp git project: the open clarify change `add-refunds` with the scenario "Refund of a paid sale" listed for
+ * E2E and its test e2e/refunds.spec.ts, and the archived change whose runs recorded e2e/export.spec.ts and
  * e2e/export-errors.spec.ts.
  */
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-check-'));
   write(root, 'openspec/config.yaml', 'schema: spec-driven\n');
   mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
-  write(root, `${O}/.openspec.yaml`, 'schema: clarify-ai-qa\ncreated: 2026-11-25\n');
-  write(root, `${O}/test-cases.md`, `# Test Cases\n\n## ${REFUNDS_CAP}\n\n### Scenario: Refund\n\n#### Case: ${REFUND}\nLabels: automated, e2e\n- **Given** a paid sale\n- **When** the clerk refunds it\n- **Then** the sale is refunded\n`);
-  write(root, `${O}/e2e.md`, E2E_MD);
-  write(root, `${A}/.openspec.yaml`, 'schema: clarify-ai-qa\ncreated: 2026-11-10\n');
+  write(root, `${O}/.openspec.yaml`, 'schema: clarify\ncreated: 2026-11-25\n');
+  write(root, `${O}/specs/${REFUNDS_CAP}/spec.md`, delta([REFUND]));
+  write(root, `${O}/e2e.md`, `${E2E_MD}\n## Scenarios\n- ${REFUNDS_CAP} :: ${REFUND}\n`);
+  write(root, `${A}/.openspec.yaml`, 'schema: clarify\ncreated: 2026-11-10\n');
   write(root, `${A}/e2e.md`, E2E_MD);
   write(root, 'app/src/refunds.js', 'export const refund = (sale) => ({ ...sale, refunded: true });\n');
   write(root, 'e2e/helpers/sign-in.ts', 'export async function signIn(page) { await page.goto("/"); }\n');
   write(root, 'e2e/playwright.config.ts', 'export default { retries: 0 };\n');
-  write(root, `e2e/${SPECS.refunds.file}`, specFile(SPECS.refunds.title, [caseRef(REFUNDS_CAP, REFUND)]));
-  write(root, `e2e/${SPECS.errors.file}`, specFile(SPECS.errors.title, [caseRef(EXPORT_CAP, 'Export of an empty month')]));
-  write(root, `e2e/${SPECS.export.file}`, specFile(SPECS.export.title, [caseRef(EXPORT_CAP, 'Export of a month with two paid sales')]));
-  const recorded = (key, name) => ({ file: `e2e/${SPECS[key].file}`, title: SPECS[key].title, line: 5, refs: { cases: [{ capability: EXPORT_CAP, name }], scenarios: [] }, status: 'passed' });
+  write(root, `e2e/${SPECS.refunds.file}`, specFile(SPECS.refunds.title, [scenarioRef(REFUNDS_CAP, REFUND)]));
+  write(root, `e2e/${SPECS.errors.file}`, specFile(SPECS.errors.title, [scenarioRef(EXPORT_CAP, 'Export of an empty month')]));
+  write(root, `e2e/${SPECS.export.file}`, specFile(SPECS.export.title, [scenarioRef(EXPORT_CAP, 'Export of a month with two paid sales')]));
+  const recorded = (key, scenario) => ({ file: `e2e/${SPECS[key].file}`, title: SPECS[key].title, line: 5, refs: { scenarios: [{ capability: EXPORT_CAP, scenario }] }, status: 'passed' });
   const archivedRuns = { runs: [{ at: '2026-11-18T10:00:00.000Z', retries: 0, tests: [recorded('export', 'Export of a month with two paid sales'), recorded('errors', 'Export of an empty month')], appState: 'x', testFiles: {} }] };
   write(root, `${A}/e2e-runs.json`, JSON.stringify(archivedRuns, null, 2));
   execFileSync('git', ['init', '-q'], { cwd: root });
@@ -128,7 +131,7 @@ describe('e2e/stage: results stay valid after another change is pruned (design D
     const root = project();
     write(root, 'openspec/changes/add-discounts/.openspec.yaml', 'schema: clarify\ncreated: 2026-11-26\n');
     write(root, 'e2e/discounts.spec.ts', specFile('applies a discount', []));
-    const other = { runs: [{ at: '2026-11-26T10:00:00.000Z', retries: 0, tests: [{ file: 'e2e/discounts.spec.ts', title: 'applies a discount', line: 5, refs: { cases: [], scenarios: [] }, status: 'passed' }], appState: 'x', testFiles: {} }] };
+    const other = { runs: [{ at: '2026-11-26T10:00:00.000Z', retries: 0, tests: [{ file: 'e2e/discounts.spec.ts', title: 'applies a discount', line: 5, refs: { scenarios: [] }, status: 'passed' }], appState: 'x', testFiles: {} }] };
     write(root, 'openspec/changes/add-discounts/e2e-runs.json', JSON.stringify(other));
     e2eRun(root, ['refunds'], ['--', SPECS.refunds.file]);
     appendFileSync(join(root, 'e2e', 'discounts.spec.ts'), '// changed\n');
@@ -154,40 +157,36 @@ describe('e2e/stage: results stay valid after another change is pruned (design D
   });
 });
 
-// --- the coverage check applies only before the archive: the ai-qa-good change and a pruned archived change -----
-const QA_CHANGE = 'add-sale-export';
-const QA_CAP = 'inventory/sale-export';
-const TWO = 'Export of a month with two sales';
+// --- the coverage check applies only before the archive: the checks-good change and a pruned archived change -------
+const DONE_CHANGE = 'add-sales-export';
+const DONE_CAP = 'inventory/sales-export';
+const SUCCESS = 'Successful export';
+const TEACHER = 'Teacher cannot export';
 const EMPTY = 'Export of an empty month';
-const TEACHER = 'Export button is hidden for a teacher';
-const QA_SPECS = { two: { file: 'two-sales.spec.ts', title: 'exports two sales', line: 5 }, teacher: { file: 'teacher.spec.ts', title: 'hides the export button for a teacher', line: 5 } };
+const DONE_SPECS = { success: { file: 'export.spec.ts', title: 'exports a period', line: 5 }, teacher: { file: 'teacher.spec.ts', title: 'hides the export button for a teacher', line: 5 } };
 
 /**
- * The complete ai-qa-good change (its e2e cases "Export of a month with two sales", renamed, and "Export button is
- * hidden for a teacher", each with an E2E test; the first one without when `withTest` is false), the kit's openspec/, and the archived change 2026-11-20-sale-export whose e2e case
- * "Export of an empty month" lost its E2E test in a recorded pruning.
+ * The complete checks-good change (clarify) with "Successful export" and "Teacher cannot export" listed for E2E,
+ * each with an E2E test (the first one without when `withTest` is false), the kit's openspec/, and the archived
+ * change 2026-11-20-sale-export whose listed scenario "Export of an empty month" lost its E2E test in a recorded
+ * pruning.
  */
-function qaProject({ withTest = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-check-qa-'));
-  cpSync(join(REPO, 'fixtures', 'projects', 'ai-qa-good'), root, { recursive: true });
+function doneProject({ withTest = true } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-check-done-'));
+  cpSync(join(REPO, 'fixtures', 'projects', 'checks-good'), root, { recursive: true });
   cpSync(join(REPO, 'kit', 'openspec'), join(root, 'openspec'), { recursive: true });
-  const C = `openspec/changes/${QA_CHANGE}`;
-  for (const rel of [`${C}/test-cases.md`, `${C}/verification-plan.md`, 'tests/test_sale_export.py']) {
-    const s = readFileSync(join(root, rel), 'utf8');
-    assert.ok(s.includes('Export of a month with two paid sales'), `${rel} does not name the case`);
-    writeFileSync(join(root, rel), s.replaceAll('Export of a month with two paid sales', TWO));
-  }
-  writeFileSync(join(root, C, 'e2e.md'), E2E_MD);
+  const C = `openspec/changes/${DONE_CHANGE}`;
+  writeFileSync(join(root, C, 'e2e.md'), `${E2E_MD}\n## Scenarios\n- ${DONE_CAP} :: ${SUCCESS}\n- ${DONE_CAP} :: ${TEACHER}\n`);
   write(root, 'app/src/export.js', 'export const total = (sales) => sales.reduce((a, s) => a + s.amount, 0);\n');
   write(root, 'e2e/helpers/sign-in.ts', 'export async function signIn(page) { await page.goto("/"); }\n');
   write(root, 'e2e/playwright.config.ts', 'export default { retries: 0 };\n');
-  if (withTest) write(root, `e2e/${QA_SPECS.two.file}`, specFile(QA_SPECS.two.title, [caseRef(QA_CAP, TWO)]));
-  write(root, `e2e/${QA_SPECS.teacher.file}`, specFile(QA_SPECS.teacher.title, [caseRef(QA_CAP, TEACHER)]));
-  // the archived change: its e2e case lost its test in the pruning, recorded under "## Pruning"
-  write(root, `${A}/.openspec.yaml`, 'schema: clarify-ai-qa\ncreated: 2026-11-10\nx-sdd-kit: 0.8.1\n');
-  write(root, `${A}/test-cases.md`, `# Test Cases\n\n## ${QA_CAP}\n\n### Scenario: Empty month\n\n#### Case: ${EMPTY}\nLabels: automated, e2e\n- **Given** no sales in April\n- **When** the accountant exports April\n- **Then** the file has only the header\n`);
-  write(root, `${A}/e2e.md`, `${E2E_MD}\n## Pruning\nStatus: done\n- delete: e2e/export-errors.spec.ts :: rejects an empty month — covered by tests/test_sale_export.py:3\n`);
-  const runs = { runs: [{ at: '2026-11-18T10:00:00.000Z', retries: 0, tests: [{ file: 'e2e/export-errors.spec.ts', title: 'rejects an empty month', line: 5, refs: { cases: [{ capability: QA_CAP, name: EMPTY }], scenarios: [] }, status: 'passed' }], appState: 'x', testFiles: {} }] };
+  if (withTest) write(root, `e2e/${DONE_SPECS.success.file}`, specFile(DONE_SPECS.success.title, [scenarioRef(DONE_CAP, SUCCESS)]));
+  write(root, `e2e/${DONE_SPECS.teacher.file}`, specFile(DONE_SPECS.teacher.title, [scenarioRef(DONE_CAP, TEACHER)]));
+  // the archived change: its listed scenario lost its test in the pruning, recorded under "## Pruning"
+  write(root, `${A}/.openspec.yaml`, 'schema: clarify\ncreated: 2026-11-10\nx-sdd-kit: 0.8.1\n');
+  write(root, `${A}/specs/${EXPORT_CAP}/spec.md`, delta([EMPTY]));
+  write(root, `${A}/e2e.md`, `${E2E_MD}\n## Scenarios\n- ${EXPORT_CAP} :: ${EMPTY}\n\n## Pruning\nStatus: done\n- delete: e2e/export-errors.spec.ts :: rejects an empty month — covered by tests/test_export.py:3\n`);
+  const runs = { runs: [{ at: '2026-11-18T10:00:00.000Z', retries: 0, tests: [{ file: 'e2e/export-errors.spec.ts', title: 'rejects an empty month', line: 5, refs: { scenarios: [{ capability: EXPORT_CAP, scenario: EMPTY }] }, status: 'passed' }], appState: 'x', testFiles: {} }] };
   write(root, `${A}/e2e-runs.json`, JSON.stringify(runs, null, 2));
   execFileSync('git', ['init', '-q'], { cwd: root });
   return root;
@@ -206,26 +205,54 @@ function doctor(root) {
   return `${r.stdout}\n${r.stderr}`;
 }
 
+/** The last line of a full doctor run: its summary. */
+const DOCTOR_END = /\n(Ready\.|\d+ problem\(s\) to fix before working with sdd-kit\.)\n/;
+
+/** Records a green run of both E2E tests of doneProject with the project's installed e2e-run.mjs. */
+function greenRun(root) {
+  const report = playwrightReport(join(root, 'e2e'), [DONE_SPECS.success, DONE_SPECS.teacher].map((t) => ({ ...t, status: 'expected' })));
+  const run = runE2e(join(root, 'openspec', 'tooling', 'bin', 'e2e-run.mjs'), root, DONE_CHANGE, report);
+  assert.equal(run.code, 0, run.err);
+}
+
 describe('e2e/stage: E2E coverage is checked only before the archive', () => {
   // @scenario e2e/stage :: Archived change after pruning
   test('doctor and the archive gate of another change do not report the pruned archived change', () => {
-    const root = qaProject();
-    const report = playwrightReport(join(root, 'e2e'), [QA_SPECS.two, QA_SPECS.teacher].map((t) => ({ ...t, status: 'expected' })));
-    const run = runE2e(join(root, 'openspec', 'tooling', 'bin', 'e2e-run.mjs'), root, QA_CHANGE, report);
-    assert.equal(run.code, 0, run.err);
-    const gate = archiveGate(root, QA_CHANGE);
+    const root = doneProject();
+    greenRun(root);
+    const gate = archiveGate(root, DONE_CHANGE);
     assert.equal(gate.code, 0, `the archive must not be blocked:\n${gate.stderr}`);
     assert.doesNotMatch(gate.stderr, new RegExp(`${EMPTY}|${ARCHIVED}`));
     const text = doctor(root);
+    assert.match(text, DOCTOR_END, `doctor did not run to its end:\n${text}`);
     assert.doesNotMatch(text, new RegExp(`${EMPTY}|${ARCHIVED}|export-errors`));
   });
 
   // @scenario e2e/stage :: Open change still checked
-  test('an open change whose e2e case has no E2E test is still blocked, with a pruned archived change present', () => {
-    const root = qaProject({ withTest: false });
-    const gate = archiveGate(root, QA_CHANGE);
+  test('an open change whose listed scenario has no E2E test is still blocked, with a pruned archived change present', () => {
+    const root = doneProject({ withTest: false });
+    const gate = archiveGate(root, DONE_CHANGE);
     assert.equal(gate.code, 2, `expected a block, got exit ${gate.code}: ${gate.stderr}`);
-    assert.match(gate.stderr, new RegExp(`E2E case "${TWO}" \\(${QA_CAP}\\) has no E2E test`));
+    assert.match(gate.stderr, new RegExp(`E2E scenario "${SUCCESS}" \\(${DONE_CAP}\\) has no E2E test`));
     assert.doesNotMatch(gate.stderr, new RegExp(`${EMPTY}|${ARCHIVED}`));
+  });
+});
+
+describe('e2e/tests: case references are no longer read', () => {
+  // @scenario e2e/tests :: Case reference raises no warning
+  test('a case reference of no change is reported by neither doctor nor the archive gate, and its file is unchanged', () => {
+    const root = doneProject();
+    const typo = 'Export of an emty period';
+    const rel = 'tests/test_old_export.py';
+    const content = ['import pytest', '', '', `# ${AT}case ${EXPORT_CAP} :: ${typo}`, 'def test_old_export():', '    assert True', ''].join('\n');
+    write(root, rel, content);
+    greenRun(root);
+    const gate = archiveGate(root, DONE_CHANGE);
+    assert.equal(gate.code, 0, `the archive must not be blocked:\n${gate.stderr}`);
+    assert.doesNotMatch(gate.stderr, /emty period|case reference|test_old_export/);
+    const text = doctor(root);
+    assert.match(text, DOCTOR_END, `doctor did not run to its end:\n${text}`);
+    assert.doesNotMatch(text, /emty period|case reference|test_old_export/);
+    assert.equal(readFileSync(join(root, rel), 'utf8'), content);
   });
 });

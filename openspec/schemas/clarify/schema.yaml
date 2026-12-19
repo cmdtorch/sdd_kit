@@ -25,10 +25,9 @@ artifacts:
       only with a basis, on a `Recommended:` line (planning.md §12); close the
       Main round without a summary confirmation, or with the line
       `No questions.`; never tell the developer to run `/openspec-continue-change`.
-      Changes on `clarify-ai-qa` or `clarify-qa`, and changes stamped below
-      0.6.0 or without the stamp, keep the rules below: no `Recommended:`
-      line, `Depth:` `Minimal`, `Standard` or `Comprehensive` (default
-      `Comprehensive`), and the summary confirmation.
+      Changes stamped below 0.6.0 or without the stamp keep the rules below:
+      no `Recommended:` line, `Depth:` `Minimal`, `Standard` or
+      `Comprehensive` (default `Comprehensive`), and the summary confirmation.
 
       Steps for this artifact:
       1. Register sources under `## Sources`: the developer's description as
@@ -116,8 +115,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - On a `clarify` change stamped 0.7.0 or later, before writing this file
         do the steps after the Main round of `openspec/protocols/planning.md`
         §14: the drafts of the missing project files and the early start
@@ -256,8 +255,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - Specs round first. Before writing any spec file, append `## Specs round`
         to clarifications.md and run it per `openspec/protocols/questions.md`:
         check completeness across the six dimensions (functional, non-functional,
@@ -320,8 +319,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - Design round first. Before writing, append `## Design round` to
         clarifications.md and ask only about architectural forks - choices that
         would change the specs, the approach or the task breakdown. If there are
@@ -353,8 +352,8 @@ artifacts:
       Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
       stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
       `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-      it differs from these rules, it applies. Earlier changes and the
-      `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+      it differs from these rules, it applies. Earlier changes keep these
+      rules.
 
       1. Verification round first: append `## Verification round` to
          clarifications.md and run it per `openspec/protocols/questions.md` -
@@ -373,9 +372,9 @@ artifacts:
       5. A `manual` row only when the check cannot be automated or the function
          is dangerous (money, many users or records at once, irreversible
          deletion or change; testing.md section 1). Its Manual reason column
-         starts with `cannot be automated:` or `dangerous:`; effort is never a
-         reason. A dangerous scenario also gets a unit or integration row (or an
-         E2E test). Manual checks go to QA after the archive, not into tasks.
+         starts with `cannot be automated:` or `dangerous:`; difficulty or effort
+         is never a reason: automate such a check. A dangerous scenario also gets
+         a unit or integration row (or an E2E test). Manual checks go to QA after the archive, not into tasks.
       6. End the Environment section with `Running application: yes` (checks
          through the running stack, or the E2E stage) or
          `Running application: no`.
@@ -453,8 +452,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - Read verification-plan.md. Every scenario in its Scenario coverage table
         must be covered by at least one task.
       - Each task group that adds behaviour starts with its test task (TDD) that
@@ -578,14 +577,12 @@ apply:
       (`openspec/protocols/ui-inventory.md` section 7).
     - E2E stage, last: when the change needs E2E (the Main round answer), follow
       `openspec/protocols/e2e.md` after every task is done: write `e2e.md`,
-      Playwright tests for the `e2e` test cases (on `clarify`: for the listed
-      scenarios), run them only with `node openspec/tooling/bin/e2e-run.mjs
+      Playwright tests for the scenarios listed in `e2e.md`, run them only with `node openspec/tooling/bin/e2e-run.mjs
       --change <name>`, which runs only the change's E2E test files, selected
       by the script itself, and never the whole E2E test folder; files or
       `-g "<title>"` after `--` only narrow a run while failing tests are
       fixed (`openspec/protocols/e2e.md` sections 7-8), at most three fix
       attempts per test, and in UI mode
       compare every screenshot with the built screen. When E2E is not needed or
-      is skipped, write `e2e.md` with `Mode: skipped` (required on the test-case
-      schemas) and put the `e2e` test cases under "Not verified automatically"
-      in `apply-report.md`.
+      is skipped, write `e2e.md` with `Mode: skipped` and put the scenarios
+      listed for E2E under "Not verified automatically" in `apply-report.md`.

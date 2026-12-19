@@ -89,8 +89,8 @@ describe('answers lock: written artifacts record their answers', () => {
     assert.deepEqual(lockDifferences(root, CHANGE), []);
   });
 
-  test('no lock for a change stamped 0.5.0, a test-case schema or lean', () => {
-    for (const opts of [{ stamp: '0.5.0' }, { schema: 'clarify-qa' }, { schema: 'lean' }]) {
+  test('no lock for a change stamped 0.5.0 or lean', () => {
+    for (const opts of [{ stamp: '0.5.0' }, { schema: 'lean' }]) {
       const root = project(opts);
       writeAll(root);
       assert.equal(existsSync(join(root, C, LOCK_FILE)), false, JSON.stringify(opts));

@@ -84,12 +84,12 @@ When the start check fails, the agent SHALL stop before the first task, report w
 #### Scenario: Developer switches off E2E
 - **WHEN** the developer chooses to switch off the E2E stage
 - **THEN** the change goes on as if E2E had not been chosen at the start: the E2E stage record says the stage is skipped
-- **AND** every case labelled `e2e` goes under "Not verified automatically" with the reason "E2E switched off" and a `Consent:` line with the developer's choice
+- **AND** every scenario listed for E2E in `e2e.md` goes under "Not verified automatically" with the reason "E2E switched off" and a `Consent:` line with the developer's choice
 
 #### Scenario: Developer skips E2E deliberately
 - **WHEN** the developer chooses to skip the E2E stage deliberately
 - **THEN** the E2E stage record says the stage is skipped
-- **AND** every case labelled `e2e` goes under "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with the developer's choice
+- **AND** every scenario listed for E2E in `e2e.md` goes under "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with the developer's choice
 
 #### Scenario: Developer chooses to fix inside the project
 - **WHEN** the developer chooses to fix the cause and the fix lies inside the project
@@ -104,7 +104,23 @@ When the start check fails, the agent SHALL stop before the first task, report w
 - **WHEN** the developer chooses to skip the integration checks that need the stack
 - **THEN** each of them goes under "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with the developer's choice
 
-### Requirement: Early start check right after the Main round
+### Requirement: A failed early start check stops planning
+When the early start check fails, the agent SHALL write no further artifact, report what failed, and offer two ways from which the developer chooses: fix the cause and run the check again, or go on with planning without a passed check. The agent SHALL NOT pick one itself. The ways about E2E and the integration checks belong to a failed check before the first task only. After "go on", the change has no passed check, and the start check at the beginning of apply applies to it.
+
+#### Scenario: Ports refused during planning
+- **WHEN** the early start check fails because the published ports are refused
+- **THEN** the agent reports the refused ports, offers the two ways and writes no proposal until the developer chooses
+
+#### Scenario: Developer fixes the cause
+- **WHEN** the developer chooses to fix the cause and says it is fixed
+- **THEN** the agent runs the start check again and, when it passes, writes the proposal
+
+#### Scenario: Developer goes on without a passed check
+- **WHEN** the developer chooses to go on with planning
+- **THEN** the agent writes the proposal
+- **AND** before the first task of apply the start check runs again when the plan needs a running application
+
+### Requirement: Early start check right after the Main round on clarify
 On a `clarify` change stamped with kit version 0.7.0 or later, the agent SHALL run the start check as soon as the Main round is closed, before the proposal is written, whenever the project's instructions name the start command and the address of the application, even when the change may not need it. The result is recorded in the change's `start-check.json`. When either is missing, the agent SHALL skip the early check without a question. Other schemas have no early check.
 
 #### Scenario: Application starts during planning
@@ -128,28 +144,7 @@ On a `clarify` change stamped with kit version 0.7.0 or later, the agent SHALL r
 - **WHEN** the Main round of a change stamped 0.7.0 is closed
 - **THEN** the agent runs no start check, asks nothing about it and writes the proposal
 
-#### Scenario: Test-case schema change
-- **GIVEN** a `clarify-qa` change in a project whose README starts the application and names its address
-- **WHEN** its Main round is confirmed
-- **THEN** the agent runs no start check before the proposal, and the check stays at the start of apply
-
 #### Scenario: Meta-repository
 - **GIVEN** a meta-repository whose instructions name one command, run from the root, that starts every clone the application needs, and its address
 - **WHEN** the Main round of a change stamped 0.7.0 is closed
 - **THEN** the early start check uses that command from the root
-
-### Requirement: A failed early start check stops planning
-When the early start check fails, the agent SHALL write no further artifact, report what failed, and offer two ways from which the developer chooses: fix the cause and run the check again, or go on with planning without a passed check. The agent SHALL NOT pick one itself. The ways about E2E and the integration checks belong to a failed check before the first task only. After "go on", the change has no passed check, and the start check at the beginning of apply applies to it.
-
-#### Scenario: Ports refused during planning
-- **WHEN** the early start check fails because the published ports are refused
-- **THEN** the agent reports the refused ports, offers the two ways and writes no proposal until the developer chooses
-
-#### Scenario: Developer fixes the cause
-- **WHEN** the developer chooses to fix the cause and says it is fixed
-- **THEN** the agent runs the start check again and, when it passes, writes the proposal
-
-#### Scenario: Developer goes on without a passed check
-- **WHEN** the developer chooses to go on with planning
-- **THEN** the agent writes the proposal
-- **AND** before the first task of apply the start check runs again when the plan needs a running application

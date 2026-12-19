@@ -5,21 +5,17 @@
 // runs the hooks as processes with Claude Code-shaped stdin.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { playwrightReport, runE2e, fakeEnv } from './helpers/e2e.mjs';
-import { REPO, CHANGE as CLARIFY_CHANGE, uiProject, baseProject as clarifyBase } from './helpers/ui-project.mjs';
+import { CHANGE as CLARIFY_CHANGE, uiProject, baseProject as clarifyBase } from './helpers/ui-project.mjs';
 
 // `AT` builds the marker keywords at run time, so no line of this file starts with a marker.
 const AT = '@';
-const QA_CHANGE = 'add-sale-export';
-const QA_FIXTURE = { 'clarify-ai-qa': 'ai-qa-good', 'clarify-qa': 'qa-good' };
-const CAP = 'inventory/sale-export';
-const TWO = 'Export of a month with two sales';
-const TEACHER = 'Export button is hidden for a teacher';
 const CLARIFY_CAP = 'inventory/sales-export';
+const SUCCESS = 'Successful export';
+const TEACHER = 'Teacher cannot export';
 const changeRel = (change) => `openspec/changes/${change}`;
 
 function write(root, rel, content) {
@@ -46,38 +42,9 @@ function e2eMd({ mode = 'real backend', scenarios = [], accepted = [], screens =
   return `${head}${items('Scenarios', scenarios)}${items('Accepted cases', accepted)}${table}${items('No new run needed', noNewRun)}`;
 }
 
-// --- test-case schemas: the complete ai-qa-good / qa-good change with E2E tests of its two e2e cases ------
-const QA_SPECS = {
-  two: { file: 'two-sales.spec.ts', title: 'exports two sales', line: 5 },
-  teacher: { file: 'teacher.spec.ts', title: 'hides the export button for a teacher', line: 5 },
-};
-/**
- * A complete test-case change (all tasks done) whose e2e cases are "Export of a month with two sales" and
- * "Export button is hidden for a teacher"; e2e.md is `record` (null: no e2e.md). `tests`: the keys of
- * QA_SPECS that get an E2E test.
- */
-function qaProject({ schema = 'clarify-ai-qa', record = e2eMd(), tests = ['two', 'teacher'] } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-hooks-'));
-  cpSync(join(REPO, 'fixtures', 'projects', QA_FIXTURE[schema]), root, { recursive: true });
-  cpSync(join(REPO, 'kit', 'openspec'), join(root, 'openspec'), { recursive: true });
-  const C = changeRel(QA_CHANGE);
-  for (const rel of [`${C}/test-cases.md`, `${C}/verification-plan.md`, 'tests/test_sale_export.py']) {
-    const s = readFileSync(join(root, rel), 'utf8');
-    assert.ok(s.includes('Export of a month with two paid sales'), `${rel} does not name the case`);
-    writeFileSync(join(root, rel), s.replaceAll('Export of a month with two paid sales', TWO));
-  }
-  rmSync(join(root, C, 'e2e.md'), { force: true });
-  if (record !== null) writeFileSync(join(root, C, 'e2e.md'), record);
-  appAndHelpers(root);
-  const names = { two: TWO, teacher: TEACHER };
-  for (const key of tests) write(root, `e2e/${QA_SPECS[key].file}`, specFile(QA_SPECS[key].title, [`// ${AT}case ${CAP} :: ${names[key]}`]));
-  gitInit(root);
-  return root;
-}
-
 // --- clarify / lean: the complete checks-good change, its scenario "Successful export" listed for E2E -----
 const CLARIFY_SPECS = { export: { file: 'export.spec.ts', title: 'exports a period', line: 5 } };
-const LISTED = `${CLARIFY_CAP} :: Successful export`;
+const LISTED = `${CLARIFY_CAP} :: ${SUCCESS}`;
 /** The checks-good change (schema `schema`), optionally in UI mode (uiProject, `shots`), with e2e/ and `record`. */
 function clarifyProject({ schema = 'clarify', record = e2eMd({ scenarios: [LISTED] }), test: withTest = true, ui = false, shots } = {}) {
   const root = ui ? uiProject(shots ? { shots } : {}) : clarifyBase();
@@ -87,6 +54,21 @@ function clarifyProject({ schema = 'clarify', record = e2eMd({ scenarios: [LISTE
   appAndHelpers(root);
   if (withTest) write(root, 'e2e/export.spec.ts', specFile(CLARIFY_SPECS.export.title, [`// ${AT}scenario ${LISTED}`]));
   gitInit(root);
+  return root;
+}
+
+// --- the stage: the checks-good change with "Successful export" and "Teacher cannot export" listed for E2E -------
+const STAGE_SPECS = { ...CLARIFY_SPECS, teacher: { file: 'teacher.spec.ts', title: 'hides the export button for a teacher', line: 5 } };
+const TEACHER_LISTED = `${CLARIFY_CAP} :: ${TEACHER}`;
+const BOTH = [LISTED, TEACHER_LISTED];
+/**
+ * The complete checks-good change (schema `schema`, all tasks done) whose e2e.md is `record` (default: both
+ * scenarios listed); `tests`: the keys of STAGE_SPECS that get an E2E test.
+ */
+function stageProject({ schema = 'clarify', record = e2eMd({ scenarios: BOTH }), tests = ['export', 'teacher'] } = {}) {
+  const root = clarifyProject({ schema, record, test: false });
+  const names = { export: SUCCESS, teacher: TEACHER };
+  for (const key of tests) write(root, `e2e/${STAGE_SPECS[key].file}`, specFile(STAGE_SPECS[key].title, [`// ${AT}scenario ${CLARIFY_CAP} :: ${names[key]}`]));
   return root;
 }
 
@@ -101,7 +83,6 @@ function hook(name, root, input) {
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 const archive = (root, change) => hook('archive-gate.mjs', root, { tool_name: 'Bash', tool_input: { command: `openspec archive ${change} --yes` } });
-const archiveQa = (root) => archive(root, QA_CHANGE);
 const archiveClarify = (root) => archive(root, CLARIFY_CHANGE);
 
 /** Records a run with the project's installed e2e-run.mjs; `results`: {key: status} of `specs`. */
@@ -111,7 +92,7 @@ function e2eRun(root, change, specs, results, args = []) {
   assert.ok(existsSync(join(root, changeRel(change), 'e2e-runs.json')), `no run recorded: ${r.err}`);
   return r;
 }
-const runQa = (root, results, args) => e2eRun(root, QA_CHANGE, QA_SPECS, results, args);
+const runStage = (root, results, args) => e2eRun(root, CLARIFY_CHANGE, STAGE_SPECS, results, args);
 const runClarify = (root, results = { export: 'expected' }) => e2eRun(root, CLARIFY_CHANGE, CLARIFY_SPECS, results);
 const stateIdOf = (root, change) => {
   const r = spawnSync('node', [join(root, 'openspec', 'tooling', 'bin', 'e2e-run.mjs'), '--change', change, '--state'], { cwd: root, encoding: 'utf8', env: fakeEnv(root) });
@@ -134,32 +115,26 @@ const e2eLines = (r) => r.stderr.split('\n').filter((l) => l.includes('check-e2e
 describe('e2e/stage: the stage gates the archive', () => {
   // @scenario e2e/stage :: Archive is blocked before the first E2E run
   test('a change that needs E2E with every task done and no recorded run is blocked', () => {
-    const root = qaProject();
-    blocked(archiveQa(root), /check-e2e: .*e2e\.md: the E2E stage has not run: no run is recorded in e2e-runs\.json/);
+    const root = stageProject();
+    blocked(archiveClarify(root), /check-e2e: .*e2e\.md: the E2E stage has not run: no run is recorded in e2e-runs\.json/);
   });
 
-  // @scenario e2e/stage :: Failing case blocks the archive
-  test('a failed, not accepted latest result blocks the archive and names the case', () => {
-    const root = qaProject();
-    runQa(root, { two: 'unexpected', teacher: 'expected' });
-    const r = archiveQa(root);
-    blocked(r, new RegExp(`check-e2e: .*E2E case "${TWO}" \\(${CAP}\\): the latest E2E result is failed \\(e2e/two-sales\\.spec\\.ts:5`));
+  // @scenario e2e/stage :: Failing listed scenario blocks the archive
+  test('a failed, not accepted latest result blocks the archive and names the listed scenario', () => {
+    const root = stageProject();
+    runStage(root, { export: 'unexpected', teacher: 'expected' });
+    const r = archiveClarify(root);
+    blocked(r, new RegExp(`check-e2e: .*E2E scenario "${SUCCESS}" \\(${CLARIFY_CAP}\\): the latest E2E result is failed \\(e2e/export\\.spec\\.ts:5`));
     assert.doesNotMatch(e2eLines(r), new RegExp(TEACHER));
   });
 
-  // @scenario e2e/stage :: Green run with an accepted case allows the archive
-  test('every case passes except one accepted with a reason: the archive is allowed', () => {
-    const root = qaProject();
-    runQa(root, { two: 'expected', teacher: 'skipped' });
-    blocked(archiveQa(root), new RegExp(`check-e2e: .*"${TEACHER}".*skipped.*not under "## Accepted cases"`));
-    writeFileSync(join(root, changeRel(QA_CHANGE), 'e2e.md'), e2eMd({ accepted: [`${CAP} :: ${TEACHER} — the teacher role cannot be created in the test database yet`] }));
-    allowed(archiveQa(root));
-  });
-
-  // @scenario e2e/stage :: Test-case change without an E2E decision blocks the archive
-  test('clarify-qa: every task done and no e2e.md blocks the archive', () => {
-    const root = qaProject({ schema: 'clarify-qa', record: null });
-    blocked(archiveQa(root), /check-e2e: .*e2e\.md: the E2E decision is missing/);
+  // @scenario e2e/stage :: Green run with an accepted scenario allows the archive
+  test('every listed scenario passes except one accepted with a reason: the archive is allowed', () => {
+    const root = stageProject();
+    runStage(root, { export: 'expected', teacher: 'skipped' });
+    blocked(archiveClarify(root), new RegExp(`check-e2e: .*"${TEACHER}".*skipped.*not under "## Accepted cases"`));
+    writeFileSync(join(root, changeRel(CLARIFY_CHANGE), 'e2e.md'), e2eMd({ scenarios: BOTH, accepted: [`${TEACHER_LISTED} — the teacher role cannot be created in the test database yet`] }));
+    allowed(archiveClarify(root));
   });
 
   // @scenario e2e/stage :: Clarify change without E2E archives as before
@@ -176,44 +151,35 @@ describe('e2e/stage: the stage gates the archive', () => {
   });
 
   // @scenario e2e/stage :: Skipped E2E does not block the archive
-  test('clarify-ai-qa: mode skipped with no note does not block the archive', () => {
-    const root = qaProject({ record: '# E2E Stage\n\nMode: skipped\n', tests: [] });
-    allowed(archiveQa(root));
-    writeFileSync(join(root, changeRel(QA_CHANGE), 'e2e.md'), e2eMd());
-    blocked(archiveQa(root), /check-e2e: /);
+  test('clarify: mode skipped with no note does not block the archive', () => {
+    const root = stageProject({ record: '# E2E Stage\n\nMode: skipped\n', tests: [] });
+    allowed(archiveClarify(root));
+    writeFileSync(join(root, changeRel(CLARIFY_CHANGE), 'e2e.md'), e2eMd({ scenarios: BOTH }));
+    blocked(archiveClarify(root), /check-e2e: /);
   });
 
   // @scenario e2e/stage :: Code changed after the stage blocks the archive
   test('an app file changed after the latest green run blocks the archive', () => {
-    const root = qaProject();
-    runQa(root, { two: 'expected', teacher: 'expected' });
-    allowed(archiveQa(root), 'the complete stage');
+    const root = stageProject();
+    runStage(root, { export: 'expected', teacher: 'expected' });
+    allowed(archiveClarify(root), 'the complete stage');
     appendFileSync(join(root, 'app/src/export.js'), '// rounding of the total\n');
-    blocked(archiveQa(root), /check-e2e: .*project files changed after the latest E2E run/);
+    blocked(archiveClarify(root), /check-e2e: .*project files changed after the latest E2E run/);
   });
 
   // @scenario e2e/stage :: Developer decides no new run is needed
   test('the recorded no-new-run decision for the current state allows the archive', () => {
-    const root = qaProject();
-    runQa(root, { two: 'expected', teacher: 'expected' });
+    const root = stageProject();
+    runStage(root, { export: 'expected', teacher: 'expected' });
     appendFileSync(join(root, 'app/src/export.js'), '// typo fix in a comment\n');
-    blocked(archiveQa(root), /project files changed after the latest E2E run/);
-    const id = stateIdOf(root, QA_CHANGE);
-    writeFileSync(join(root, changeRel(QA_CHANGE), 'e2e.md'), e2eMd({ noNewRun: [`${id} — typo fix in a comment of the export`] }));
-    allowed(archiveQa(root));
+    blocked(archiveClarify(root), /project files changed after the latest E2E run/);
+    const id = stateIdOf(root, CLARIFY_CHANGE);
+    writeFileSync(join(root, changeRel(CLARIFY_CHANGE), 'e2e.md'), e2eMd({ scenarios: BOTH, noNewRun: [`${id} — typo fix in a comment of the export`] }));
+    allowed(archiveClarify(root));
   });
 });
 
 describe('e2e/tests: coverage gates the archive', () => {
-  // @scenario e2e/tests :: E2E case without a test blocks the archive
-  test('clarify-ai-qa: an e2e case that no E2E test references blocks the archive and is named', () => {
-    const root = qaProject({ tests: ['teacher'] });
-    runQa(root, { teacher: 'expected' });
-    const r = archiveQa(root);
-    blocked(r, new RegExp(`check-e2e: .*E2E case "${TWO}" \\(${CAP}\\) has no E2E test`));
-    assert.doesNotMatch(e2eLines(r), new RegExp(TEACHER));
-  });
-
   // @scenario e2e/tests :: Listed scenario without a test blocks the archive
   test('clarify: a listed scenario that no E2E test references blocks the archive and is named', () => {
     const root = clarifyProject({ test: false });
@@ -276,12 +242,12 @@ describe('artifact-feedback runs the format check after e2e.md is written', () =
   };
 
   test('a format error is handed back; a good record and the archive checks stay silent', () => {
-    const root = qaProject();
-    const rel = `${changeRel(QA_CHANGE)}/e2e.md`;
+    const root = stageProject();
+    const rel = `${changeRel(CLARIFY_CHANGE)}/e2e.md`;
     assert.equal(context(post(root, rel)), '', 'a good record without a run gets no feedback (runs are judged at archive)');
     writeFileSync(join(root, rel), e2eMd({ mode: 'staging server' }));
     const ctx = context(post(root, rel));
-    assert.match(ctx, /check-e2e found 1 problem\(s\) after writing e2e\.md \(change "add-sale-export"\)/);
+    assert.match(ctx, /check-e2e found 1 problem\(s\) after writing e2e\.md \(change "add-sales-export"\)/);
     assert.match(ctx, /unknown E2E mode "staging server"/);
     assert.match(ctx, /Fix these now/);
   });

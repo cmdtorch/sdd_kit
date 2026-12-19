@@ -5,8 +5,6 @@
 //   // @scenario inventory/sales-export :: Successful export
 // The marker starts its line: only indentation and a comment opener may come before it, so prose and
 // string literals that mention a marker are not counted.
-// On the test-case schemas a test also names the test cases it proves, with the same placement rules:
-//   # @case inventory/sales-export :: Export of an empty period
 // The kit only reads files; it never runs tests. Files come from git (tracked + untracked, .gitignore
 // respected); outside git the tree is walked with the usual dependency/build directories skipped. In a
 // meta-repository the declared clones are read too (lib/clones.mjs), each by its own git rules.
@@ -19,7 +17,6 @@ import { readClones } from './clones.mjs';
 
 // indentation, then at most a short comment opener (#, //, /*, *, <!--, --, ;, %, {#, <%--, {{!--)
 const MARKER = /^\s*[^\w\s]{0,5}\s*@scenario\s+(\S+)\s+::\s+(.+)$/;
-const CASE_REF = /^\s*[^\w\s]{0,5}\s*@case\s+(\S+)\s+::\s+(.+)$/;
 // comment closers and string quotes that may follow the scenario name on the same line
 const TRAILER = /\s*(\*\/|-->|--%>|%>|#\}|"""|'''|["'`]\s*[,)]*)\s*$/;
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', 'target', '.venv', 'venv', '__pycache__', '.next', '.nuxt', 'coverage']);
@@ -130,11 +127,6 @@ export function parseMarkers(content) {
   return parseRefs(content, MARKER).map(({ capability, name, line }) => ({ capability, scenario: name, line }));
 }
 
-/** Case references in one file's content: [{capability, name, line}]. */
-export function parseCaseRefs(content) {
-  return parseRefs(content, CASE_REF);
-}
-
 /** True when the project-relative `file` lies in the folder `under` (any file when `under` is empty). */
 export function isUnder(file, under) {
   if (!under) return true;
@@ -165,30 +157,22 @@ export function collectMarkers(root, { under = '' } = {}) {
   return collect(root, '@scenario', parseMarkers, under);
 }
 
-/** Every case reference in the project (or in the folder `under`): [{capability, name, file, line}]. */
-export function collectCaseRefs(root, { under = '' } = {}) {
-  return collect(root, '@case', parseCaseRefs, under);
-}
-
 // a blank line or a line that is only a comment (or a decorator) between the markers and their test
 const BETWEEN = /^\s*($|\/\/|#|\/\*|\*|<!--|--|;|%|@)/;
 
 /**
- * The references of the test that starts on `line` (1-based) of a file's content: the marker and case
- * lines directly above it, read upwards over blank, comment and decorator lines until the first line of
- * code. Returns { cases: [{capability, name}], scenarios: [{capability, scenario}] } in file order.
+ * The references of the test that starts on `line` (1-based) of a file's content: the marker lines directly
+ * above it, read upwards over blank, comment and decorator lines until the first line of code. Returns
+ * { scenarios: [{capability, scenario}] } in file order.
  */
 export function refsAbove(content, line) {
   const lines = content.split(/\r?\n/);
-  const cases = [];
   const scenarios = [];
   for (let i = Math.min(line, lines.length + 1) - 2; i >= 0; i--) {
     const l = lines[i];
-    const c = parseCaseRefs(l)[0];
     const s = parseMarkers(l)[0];
-    if (c) cases.unshift({ capability: c.capability, name: c.name });
-    else if (s) scenarios.unshift({ capability: s.capability, scenario: s.scenario });
+    if (s) scenarios.unshift({ capability: s.capability, scenario: s.scenario });
     else if (!BETWEEN.test(l)) break;
   }
-  return { cases, scenarios };
+  return { scenarios };
 }

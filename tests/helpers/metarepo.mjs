@@ -21,8 +21,6 @@ export const CLONES = 'backend=repos/backend\nfrontend=repos/frontend\n';
 const AT = '@';
 /** A marker line of a test file: `// @scenario <cap> :: <name>` (or `#` for Python). */
 export const scenarioLine = (name, { cap = CAP, comment = '//' } = {}) => `${comment} ${AT}scenario ${cap} :: ${name}`;
-/** A case reference line: `// @case <cap> :: <name>`. */
-export const caseLine = (name, { cap = CAP, comment = '//' } = {}) => `${comment} ${AT}case ${cap} :: ${name}`;
 
 const GIT_ID = ['-c', 'user.name=sdd-kit test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false'];
 export const git = (cwd, ...args) => execFileSync('git', [...GIT_ID, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -39,15 +37,14 @@ export function write(root, rel, content) {
 }
 
 /**
- * A test file `rel` with one test per entry of `tests`: [{scenarios: [names], cases: [names]}] or plain
- * scenario names. Python files get `#` comments.
+ * A test file `rel` with one test per entry of `tests`: [{scenarios: [names]}] or plain scenario names. Python files get `#` comments.
  */
 export function writeTest(root, rel, tests) {
   const comment = rel.endsWith('.py') ? '#' : '//';
   const out = [];
   tests.forEach((t, k) => {
-    const { scenarios = [], cases = [] } = typeof t === 'string' ? { scenarios: [t] } : t;
-    out.push(...scenarios.map((s) => scenarioLine(s, { comment })), ...cases.map((c) => caseLine(c, { comment })));
+    const { scenarios = [] } = typeof t === 'string' ? { scenarios: [t] } : t;
+    out.push(...scenarios.map((s) => scenarioLine(s, { comment })));
     out.push(comment === '#' ? `def test_${k}():\n    assert True\n` : `test('t${k}', () => {});\n`);
   });
   write(root, rel, out.join('\n'));
@@ -90,18 +87,16 @@ const row = (cells) => `| ${cells.join(' | ')} |`;
  * Writes the change `name` from plan rows: [scenario, level, repository] (repository '' = an empty cell).
  * The delta spec has one requirement with every scenario of the rows (plus `extraScenarios`).
  * Options:
- *   schema        'lean' (default) or a clarify-family schema
+ *   schema        'lean' (default) or 'clarify'
  *   marked        writes `x-sdd-kit-metarepo: true` (default true); stamped writes `x-sdd-kit`
  *   column        false drops the Repository column of "Scenario coverage"
  *   tasks         tasks.md content; default: one group per repository of the rows, then the final checks
  *   report        apply-report.md content; default: the three sections and one "## Repository:" section per
  *                 repository of the task groups
- *   cases         test-case schemas: [{scenario, name, labels, level, repository}] for test-cases.md and the
- *                 "Test case coverage" table
  *   e2e           e2e.md content, written when given
  * Returns { root, change, C }.
  */
-export function writeChange(root, rows, { name = CHANGE, schema = 'lean', marked = true, stamped = true, column = true, tasks = null, report = null, cases = null, e2e = null, extraScenarios = [] } = {}) {
+export function writeChange(root, rows, { name = CHANGE, schema = 'lean', marked = true, stamped = true, column = true, tasks = null, report = null, e2e = null, extraScenarios = [] } = {}) {
   const dir = `openspec/changes/${name}`;
   const meta = [`schema: ${schema}`, 'created: 2026-11-10'];
   if (stamped) meta.push(`x-sdd-kit: ${KIT_VERSION}`);
@@ -136,19 +131,6 @@ export function writeChange(root, rows, { name = CHANGE, schema = 'lean', marked
   const plan = ['# Verification Plan', '', '## Scenario coverage', '', row(header), row(header.map(() => '---')), ...planRows, ''];
   plan.push('## Exclusions', '', '| Capability | Scenario | Reason |', '|---|---|---|', '| — | — | None. |', '');
   plan.push('## Requirement trace', '', '| Capability | Requirement | Sources |', '|---|---|---|', `| ${CAP} | ${REQ} | [D1] |`, '');
-  if (cases) {
-    plan.push('## Test case coverage', '', '| Capability | Scenario | Case | Labels | Level | Repository |', '|---|---|---|---|---|---|');
-    for (const c of cases) plan.push(row([CAP, c.scenario, c.name, c.labels, c.level ?? '—', c.repository ?? '']));
-    plan.push('');
-    const byScenario = new Map();
-    for (const c of cases) byScenario.set(c.scenario, [...(byScenario.get(c.scenario) || []), c]);
-    const tc = ['# Test Cases', '', `## ${CAP}`, ''];
-    for (const [s, list] of byScenario) {
-      tc.push(`### Scenario: ${s}`, '');
-      for (const c of list) tc.push(`#### Case: ${c.name}`, `Labels: ${c.labels}`, '- **Given** an order', '- **When** the user opens the list', '- **Then** the list is right', '');
-    }
-    write(root, `${dir}/test-cases.md`, tc.join('\n'));
-  }
   plan.push('## Environment', '', '- Running application: no', '');
   write(root, `${dir}/verification-plan.md`, plan.join('\n'));
 

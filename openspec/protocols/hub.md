@@ -8,7 +8,7 @@ nothing and this protocol does not apply.
 
 ## 1. What the kit does by itself
 
-- At the end of each turn a hook uploads every active change of the clarify family with a `clarifications.md`
+- At the end of each turn a hook uploads every active change on the `clarify` schema with a `clarifications.md`
   whose files changed. Do not upload after each edit.
 - At session start and before each developer message a hook tells you which changes have client answers not
   pulled yet, with their question numbers.
@@ -62,6 +62,5 @@ A pulled answer counts as an answer of its round like any other.
   the turn.
 - A pulled answer that changes an answer an artifact was already written from is a changed answer
   (`openspec/protocols/planning.md` §7): warn the developer and wait, as the answers gate says.
-- On a change that keeps the summary confirmation (stamped below 0.6.0, unstamped, `clarify-ai-qa`, `clarify-qa`)
-  the pull itself may reset the summary answer of a round confirmed with `Looks correct` to blank: ask for the
-  confirmation again (`openspec/protocols/questions.md` §6).
+- On a change that keeps the summary confirmation (stamped below 0.6.0 or unstamped) the pull itself may reset the
+  summary answer of a round confirmed with `Looks correct` to blank: ask for the confirmation again (`openspec/protocols/questions.md` §6).

@@ -70,7 +70,7 @@ Recommended: A, B — both are asked for in [D1]
 [Answer]:
 `;
 
-/** A four-round file of a change started before the stamp (clarify-qa). */
+/** A four-round file of a change started before the stamp. */
 const FOUR_ROUNDS = `# Clarifications
 
 Depth: Comprehensive
@@ -203,17 +203,17 @@ describe('which changes are uploaded', () => {
   });
 
   // @scenario hub/upload :: Old change without a stamp
-  test('an unstamped clarify-qa change in the four-round format is uploaded with its four rounds', async () => {
+  test('an unstamped clarify change in the four-round format is uploaded with its four rounds', async () => {
     const root = project();
     hubWithStore(hub);
-    addChange(root, 'old-report', { schema: 'clarify-qa', stamp: null, files: { 'clarifications.md': FOUR_ROUNDS } });
+    addChange(root, 'old-report', { schema: 'clarify', stamp: null, files: { 'clarifications.md': FOUR_ROUNDS } });
 
     assert.deepEqual(hubCandidates(root), ['old-report']);
     const result = await uploadToHub(cfg, root, 'old-report');
     assert.equal(result.complete, true);
     const [up] = uploads(hub);
     assert.equal(up.path, '/api/v1/changes/old-report/upload');
-    assert.equal(up.json.schema, 'clarify-qa');
+    assert.equal(up.json.schema, 'clarify');
     assert.deepEqual(
       up.json.questions.map((q) => [q.number, q.round, q.answer]),
       [
