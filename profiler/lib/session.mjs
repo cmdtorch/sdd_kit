@@ -4,19 +4,26 @@
 //
 // buildEvents(session) returns:
 //   start, end           first and last record time (null without timed records)
+//   cwd                  the first working folder (`cwd`) of the log's records (null when none has one)
 //   modelCalls           [{ id, start, end, stopReason, tokens, context }] one per message.id: `start` is the time
 //                        of the record before its first record (its own first record when none), `end` the time
 //                        of its last record; `tokens` = { input, cacheRead, cacheWrite, output } taken once;
 //                        `context` = input + cacheRead + cacheWrite
-//   toolCalls            [{ id, name, input, start, end, isError, timedOut }] `start` is the tool_use record,
-//                        `end` its tool_result record (null without a result); `timedOut` = an error result whose
-//                        text contains `timed out`
+//   toolCalls            [{ id, name, input, start, end, isError, timedOut, background }] `start` is the tool_use
+//                        record, `end` its tool_result record (null without a result); `timedOut` = an error result
+//                        whose text contains `timed out`; `background` = the input has `run_in_background: true`
 //   humanMessages        [{ time }] by the rule of design.md "Human messages"
-//   taskNotifications    [{ time }] user records whose text starts with `<task-notification>`: background work
-//                        (a background subagent, a background command or a monitor) ended; no text is kept
+//   taskNotifications    [{ time, toolUseId, status }] user records whose text starts with `<task-notification>`:
+//                        background work (a background subagent, a background command or a monitor) ended;
+//                        `toolUseId` and `status` are the `<tool-use-id>` and `<status>` tags (null without one),
+//                        no other text is kept
 //   assistantTurnEnds    [time] the end of every model call that did not stop for a tool call
 //   hookRuns             [{ name, event, durationMs, start, end }] a hook record with `durationMs` ends at its record
-//   hookBlocks           [{ hookName, hookEvent, time }] `hook_blocking_error` attachments
+//   hookBlocks           [{ hookName, hookEvent, time, toolUseId, message, source }] `source` is 'attachment' for a
+//                        `hook_blocking_error` attachment (its `toolUseID`, the first line of its blocking error),
+//                        'result' for an error tool result whose text starts with `PreToolUse:<tool> hook error` or
+//                        `PostToolUse:<tool> hook error` (the call's id; the first line after `hook error: ` without
+//                        its `[<command>]: ` part). One call can show both; waste.mjs counts it once
 //   apiRetries           [{ start, retryInMs, end }] `api_error` system records
 //   tokens               the sum of the model calls' tokens (this log only, subagents excluded)
 //   subagents            [{ id, file, type, description, toolUseId, start, end, durationMs, firstContext,
@@ -55,6 +62,36 @@ const timeOf = (record) => {
   return Number.isNaN(ms) ? null : ms;
 };
 const byStart = (a, b) => a.start - b.start;
+
+const HOOK_ERROR = /^((PreToolUse|PostToolUse):[^\s]+) hook error(?::[ \t]*)?/;
+
+/** The first line of a message without a leading `[<command>]: ` part ('' when empty). */
+function firstLine(text) {
+  const lines = String(text).split(/\r?\n/).map((l) => l.trim());
+  for (let line of lines) {
+    if (line.startsWith('[')) {
+      const cut = line.indexOf(']: ');
+      if (cut !== -1) line = line.slice(cut + 3).trim();
+      else if (line.endsWith(']:')) line = '';
+    }
+    if (line) return line;
+  }
+  return '';
+}
+
+/** The hook block that an error result's text shows, or null: { hookName, hookEvent, message }. */
+export function hookErrorOf(text) {
+  const t = String(text ?? '').trimStart();
+  const m = HOOK_ERROR.exec(t);
+  if (!m) return null;
+  return { hookName: m[1], hookEvent: m[2], message: firstLine(t.slice(m[0].length)) || null };
+}
+
+/** The text of one tag of a task notification, or null. */
+function tagOf(text, tag) {
+  const m = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(text);
+  return m ? m[1].trim() || null : null;
+}
 
 function tokensOf(usage) {
   const u = usage && typeof usage === 'object' ? usage : {};
@@ -118,6 +155,7 @@ export function buildEvents(session, { withSubagents = true } = {}) {
   const apiRetries = [];
   let start = null;
   let end = null;
+  let cwd = null;
   let previous = null; // time of the last timed record before the current one
 
   for (const record of session.records) {
@@ -125,6 +163,7 @@ export function buildEvents(session, { withSubagents = true } = {}) {
     if (time === null) continue;
     if (start === null || time < start) start = time;
     if (end === null || time > end) end = time;
+    if (cwd === null && typeof record.cwd === 'string' && record.cwd) cwd = record.cwd;
 
     if (record.type === 'assistant' && record.message && typeof record.message === 'object') {
       const message = record.message;
@@ -154,6 +193,7 @@ export function buildEvents(session, { withSubagents = true } = {}) {
           end: null,
           isError: false,
           timedOut: false,
+          background: block.input?.run_in_background === true,
         };
         toolCalls.push(tool);
         toolById.set(block.id, tool);
@@ -166,17 +206,30 @@ export function buildEvents(session, { withSubagents = true } = {}) {
           if (!tool || tool.end !== null) continue;
           tool.end = time;
           tool.isError = block.is_error === true;
-          tool.timedOut = tool.isError && /timed out/i.test(resultText(block.content));
+          if (!tool.isError) continue;
+          const text = resultText(block.content);
+          tool.timedOut = /timed out/i.test(text);
+          const hook = hookErrorOf(text);
+          if (hook) hookBlocks.push({ hookName: hook.hookName, hookEvent: hook.hookEvent, time, toolUseId: tool.id, message: hook.message, source: 'result' });
         }
       } else if (isHumanMessage(record)) {
         humanMessages.push({ time });
       } else if (isTaskNotification(record)) {
-        taskNotifications.push({ time });
+        const text = userText(record);
+        taskNotifications.push({ time, toolUseId: tagOf(text, 'tool-use-id'), status: tagOf(text, 'status') });
       }
     } else if (record.type === 'attachment' && record.attachment && typeof record.attachment === 'object') {
       const a = record.attachment;
       if (a.type === 'hook_blocking_error') {
-        hookBlocks.push({ hookName: a.hookName ?? 'unknown', hookEvent: a.hookEvent ?? 'unknown', time });
+        const raw = a.blockingError && typeof a.blockingError === 'object' ? a.blockingError.blockingError : a.blockingError;
+        hookBlocks.push({
+          hookName: a.hookName ?? 'unknown',
+          hookEvent: a.hookEvent ?? 'unknown',
+          time,
+          toolUseId: typeof a.toolUseID === 'string' ? a.toolUseID : null,
+          message: typeof raw === 'string' ? firstLine(raw) || null : null,
+          source: 'attachment',
+        });
       } else if (typeof a.hookName === 'string' && Number.isFinite(a.durationMs)) {
         hookRuns.push({
           name: a.hookName,
@@ -197,6 +250,7 @@ export function buildEvents(session, { withSubagents = true } = {}) {
   const events = {
     start,
     end,
+    cwd,
     modelCalls,
     toolCalls: toolCalls.sort(byStart),
     humanMessages: humanMessages.sort((a, b) => a.time - b.time),

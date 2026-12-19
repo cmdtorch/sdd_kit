@@ -129,8 +129,10 @@ it('exports the paid sales of the period', async () => { /* ... */ });
 
 ## 5. During apply
 
-On a change stamped 0.5.0 or later each task group is done by a subagent that follows this section
-(`openspec/protocols/subagents.md`).
+On a change stamped 0.5.0 or later each task group is done by a `task-implementer` subagent
+(`openspec/protocols/subagents.md`). The test rules of a `task-implementer` subagent are in the section `## Tests` of
+`.claude/agents/task-implementer.md`; this section holds your rules as the main agent, and the rules both of you
+follow, which the agent's `## Tests` also states.
 
 - **TDD per task group:** write the tests for the group's scenarios first and watch them fail for the
   right reason, then implement and watch them pass, then refactor.
@@ -140,11 +142,11 @@ On a change stamped 0.5.0 or later each task group is done by a subagent that fo
   instructions when the file has none. It never runs a whole folder of tests or the full suite. Example: a group
   that changes `api/orders.py` and writes `api/tests/test_orders.py`, in a folder `api/tests/` of 40 test files,
   runs `api/tests/test_orders.py` and the existing test file of `api/orders.py`, each with the one-file command, and
-  neither the folder `api/tests/` nor the full suite. After a fix for a failing own test, rerun that test file, or
-  only the failed tests with the failed-only command, and no wider run.
+  neither the folder `api/tests/` nor the full suite. After a fix for a failing own test, rerun only the failing test
+  files, each with the one-file command, and no wider run.
 - **Fix subagents too.** Every other implementation subagent of apply (a replacement, a collision fix, a review fix,
-  a fix after the end run) runs only the test files of its work, with the one-file or the failed-only command, and
-  no folder or full-suite run: a subagent that strengthens the assertions of `api/tests/test_orders.py` after the
+  a fix after the end run) runs only the test files of its work, each with the one-file command, and no folder,
+  failed-only or full-suite run: a subagent that strengthens the assertions of `api/tests/test_orders.py` after the
   test review runs `api/tests/test_orders.py` with the one-file command and no wider run. The subagents of the E2E
   stage keep running the E2E tests through `e2e-run.mjs`, with only the change's E2E test files
   (`openspec/protocols/e2e.md`).
@@ -155,16 +157,48 @@ On a change stamped 0.5.0 or later each task group is done by a subagent that fo
 - **No wider run.** Tests outside the change's own test files (the rest of a folder, the full suite) do not run
   during apply: the end of apply makes one run of the change's own test files, and the full suite runs only when the
   developer asks for it (§6). The kit's hook `test-run-guard` blocks the file's `Full suite` command inside a
-  `task-implementer` subagent.
-- **Long runs in the background**, on every change. A test run is long when its command's duration in
-  `openspec/test-commands.md` is 2 minutes or more, or when it is wider than single test files (the failed-only
-  command, the full suite) and no duration is written. Start a long run with the Bash tool's background mode, end
-  your step and read the result when the notice that it ended arrives. Never start it as a foreground command, and
-  never wait for it with repeated sleep-and-check commands. Examples: a full suite the developer asked for, written
-  as `— 12 min`, starts in the background, and its result is read when the run has ended; a failed-only command
-  without a duration starts in the background; a one-file command written as `— 3 min` starts in the background; a
-  one-file command written as `— 1 min` is not long and runs in the foreground. The hook `test-run-guard` blocks a long `Full suite`
-  command of the file started in the foreground.
+  `task-implementer` subagent. A subagent runs no quality check but the quick check of §8; the project's full
+  quality checks (lint, types, build) run once, in your end run of the change's own tests (§6).
+- **Test output in a log file.** Every test run and quality-check run of apply, yours or a subagent's, sends its full
+  output (standard output and standard error) to a new log file in the system temporary folder, never under the
+  project folder, with a name no other run uses, for example
+  `make test FILE=api/tests/test_orders.py > ${TMPDIR:-/tmp}/sdd-<change>-<group or task>-<YYYYMMDDTHHMMSS>.log 2>&1`.
+  Read the end of the log, or search it; never pipe a run into `tail`, `head` or `grep`. E2E runs through
+  `e2e-run.mjs` do not change.
+- **No rerun only for the output.** Never run a test command or a quality check again without an edit in between
+  only to see more of its output: read more of the same log. Example: the end of the log of a failed run of
+  `api/tests/test_orders.py` names one failing test but not its error message: search the same log for that test's
+  error message, and do not run `api/tests/test_orders.py` again before you edit a file. A rerun without an edit is
+  allowed after the environment was fixed: the run of `api/tests/test_orders.py` failed because the test database
+  was not running, and after the environment stop the developer started it: run `api/tests/test_orders.py` again. It
+  is also allowed after a wait for a shared test resource: groups 2 and 3 both name `Shared: database` and use one
+  fixed test database, and group 3's run of `api/tests/test_cart.py` ended with "database is locked" while group 2's
+  run held it: once group 2's run has ended, group 3 runs `api/tests/test_cart.py` again. And it is allowed after the
+  developer's answer to a stop: a group stopped because its test needed a seed file, and the developer answered that
+  the file is now in place: the new subagent that gets the rest of the group runs the group's failing test file
+  again.
+- **The failed-only command only while no subagent runs.** A subagent never uses the failed-only command: parallel
+  groups share the working folder and the test tool's last-run state; after a fix it reruns the failing test files,
+  each with the one-file command. You use the failed-only command only for your own reruns while no subagent runs,
+  for example to rerun the failures of a full suite the developer asked for: ``Failed only: `make test-failed` ``
+  without a duration runs in the background. While a subagent runs, rerun a failing file with the one-file command:
+  the failing test file `api/tests/test_orders.py` of the collision check of groups 2 and 3, while the subagent of
+  group 4 still runs, runs with the one-file command, not `make test-failed`. After the end-run fix you run the
+  failing test files with the one-file command (§6).
+- **Long runs in the background, for the main agent, on every change.** A test run is long when its command's
+  duration in `openspec/test-commands.md` is 2 minutes or more, or when it is wider than single test files (the
+  failed-only command, the full suite) and no duration is written. Start a long run with the Bash tool's background
+  mode, end your step and read the result when the notice that it ended arrives. Never start it as a foreground
+  command, and never wait for it with repeated sleep-and-check commands. Examples: a full suite the developer asked
+  for, written as `— 12 min`, starts in the background, and its result is read when the run has ended; a failed-only
+  command without a duration starts in the background; a one-file command written as `— 3 min` starts in the
+  background in your end run of the change's own tests; a one-file command written as `— 1 min` is not long and runs
+  in the foreground. A `task-implementer` subagent instead starts every run in the foreground with the 10-minute
+  limit (the section `## Tests` of its definition). The hook `test-run-guard` blocks a long `Full suite` command of
+  the file started in the foreground.
+- **A subagent's time-limit stop.** When a subagent stops because a command is written as longer than 10 minutes or
+  its run reached the 10-minute limit, handle it like the stop for a command that does not work
+  (`openspec/protocols/subagents.md` §7); do not start that command in the background yourself.
 - Gaps in requirements found while coding → `## Apply round` in `clarifications.md` (see `questions.md`).
   Do not guess.
 
@@ -180,12 +214,17 @@ subagents (`openspec/protocols/subagents.md` §8).
    (lint, types, build). Run no folder of tests and not the full suite. Example: group 1 wrote
    `api/tests/test_orders.py`, and group 2 wrote `web/src/orders.test.ts` and changed `web/src/cart.ts`, whose
    existing test file is `web/src/cart.test.ts`: run these three files, each with the one-file command, and the
-   quality checks. Report the commands and their result to the developer. When a test fails, the failing files go
-   to one fix subagent with the failing output (§7); it reruns only those files, or only the failed tests with the
-   failed-only command. Afterwards run again yourself only the failing files and the failed quality checks, not the
-   other own files: no second run of all of them. Example: the end run reports a failing test in
+   quality checks. The project's quality checks run here, once, also when `openspec/test-commands.md` has a
+   `Quick check` item: with a README that names `make lint` and `make build`, run `make lint` and `make build` once.
+   Start a run of the end run in the background when it is long (§5): a one-file command written as `— 3 min` starts
+   in the background. Report the commands and their result to the developer. When a test fails, the failing files go
+   to one fix subagent with the failing output (§7); it reruns only those files, each with the one-file command.
+   Afterwards run again yourself only the failing files, each with the one-file command, and the failed quality
+   checks, not the other own files: no second run of all of them. Example: the end run reports a failing test in
    `web/src/cart.test.ts` only: the fix subagent reruns `web/src/cart.test.ts`, and then you run
-   `web/src/cart.test.ts` again, not the other own files.
+   `web/src/cart.test.ts` again, not the other own files; with ``One file: `make test FILE=<file>` `` and
+   ``Failed only: `make test-failed` `` in the file, you run `make test FILE=web/src/cart.test.ts` after the fix
+   subagent, and not `make test-failed`.
 3. **The full suite only on request.** Run the project's full suite only when the developer explicitly asks for it.
    Before you start it, say how long it takes: the duration of the `Full suite:` line of
    `openspec/test-commands.md`, or that no duration is written. Example: with ``Full suite: `make test` — 12 min``
@@ -239,17 +278,31 @@ check says nothing about it.
 - Full suite: `make test` — 12 min
 ```
 
-- A command is a list item ``- <label>: `<command>` `` with the label `One file`, `Failed only` or `Full suite`,
-  optionally followed by ` — <n> min`, a whole number of minutes. The one-file command holds the placeholder
-  `<file>`: with the file above, the test file `tests/orders.test` runs with `make test FILE=tests/orders.test`.
+- A command is a list item ``- <label>: `<command>` `` with the label `One file`, `Failed only`, `Full suite` or
+  `Quick check`, optionally followed by ` — <n> min`, a whole number of minutes. The one-file command holds the
+  placeholder `<file>`: with the file above, the test file `tests/orders.test` runs with
+  `make test FILE=tests/orders.test`.
+- The optional `Quick check` item holds a quality-check command for single files, with the placeholder `<files>`:
+  ``- Quick check: `npx eslint <files>` ``. A `task-implementer` subagent runs it on the files it created or changed
+  (the section `## Tests` of its definition): replace `<files>` with those files, separated by single spaces, each as
+  a path relative to the root of the repository where the command runs: in a meta-repository the root of the group's
+  clone. Example: in a meta-repository, a `[frontend]` group whose clone `frontend` lies in the folder `frontend/`
+  changed `frontend/src/cart.ts` and `frontend/src/cart.test.ts`: it runs `npx eslint src/cart.ts src/cart.test.ts`
+  in the clone. A `Quick check` item without `<files>` (``- Quick check: `make lint` ``) counts as no quick check. In
+  a meta-repository each `## Repository: <name>` section has its own `Quick check` item.
 - Every other line is free text and is ignored: a heading, notes, and an item without backticks
   (`- Full suite: make test` is no full-suite command). A duration in another form (`— 90 s`) counts as no
   duration. When a label appears twice in one section, the first item counts.
 - A command without a duration is a run of unknown duration: above, the full suite is a run of 12 minutes and the
   failed-only run a run of unknown duration.
-- The file holds test commands only: no quality-check command (lint, types, build), no start or stop command and
-  no address of the application; those stay in the project's instructions. A draft for a project whose README
-  names `make test` and `make lint` holds `make test` and no line for `make lint`.
+- The file holds test commands and, optionally, the quick check: no other quality-check command (lint, types,
+  build), no start or stop command and no address of the application; those stay in the project's instructions. A
+  draft for a project whose README names `make test` and `make lint` holds `make test` and no line for `make lint`.
+- Never propose a `Quick check` item, neither in a draft nor in the ready message, also when the project's
+  instructions name a quality-check command that accepts files: only the developer adds it. A draft for a project
+  whose README names `make test` and `npx eslint <path>` holds no `Quick check` item. A file without the item lacks no
+  command: a file with `One file:`, `Failed only:` and `Full suite:` items and no `Quick check` item gets no proposal
+  in the ready message, also when the README names `npx eslint <path>`.
 - The single line `none` means the developer declined the file: it holds no command.
 - In a meta-repository the file is the root's, with one section `## Repository: <name>` per repository (a declared
   clone name or `root`), each with its own command items; items outside a section are ignored
@@ -289,8 +342,10 @@ target is missing. Then stop (`openspec/protocols/apply.md` §2): show the devel
 wait. Do not replace the command and do not edit the file on your own. Example: the one-file command ends with the
 error "unknown option --reuse-db" before any test runs: stop and show the developer the command and that error;
 `openspec/test-commands.md` stays unchanged. When the developer answers with the corrected command, write it into
-the file and go on with the stopped work. A `task-implementer` subagent that meets such a command ends with a stop
-report; the main agent asks the developer (`openspec/protocols/subagents.md` §7).
+the file and go on with the stopped work. The same holds for the quick-check command when the shell rejects it before
+any file is checked: ``Quick check: `npx eslnt <files>` `` answers "command not found". A `task-implementer`
+subagent that meets such a command ends with a stop report; the main agent asks the developer
+(`openspec/protocols/subagents.md` §7).
 
 - When the command runs the tests and some of them fail, those are failing tests, handled with the fix attempts of
   §7, not this stop.

@@ -11,14 +11,15 @@
 // Exit code 0 after a report or a comparison, 1 on an error, whose message names its cause.
 //
 // Sub-commands are dispatched by the first argument (COMMANDS); an unknown sub-command or option exits 1 naming it.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultLogsDir, listSessionFiles, readSession } from './lib/logs.mjs';
 import { buildEvents, noTokens, sumTokens } from './lib/session.mjs';
-import { countedPart, kitVersion, otherChanges, stageAt, stageDurations, stages, STAGES, touchesChange } from './lib/change.mjs';
+import { changeSpans, inSpans, kitVersion, otherChanges, stageAt, stageDurations, stages, STAGES, touchesChange } from './lib/change.mjs';
 import { addKinds, classifyCommand, DEFAULT_BREAK_AFTER_MS, timeKinds } from './lib/timeline.mjs';
-import { findWaste, hookStats, testRuns, tokenTotals, topLists } from './lib/waste.mjs';
+import { findWaste, hookBlockList, hookStats, tokenTotals, topLists } from './lib/waste.mjs';
+import { testRunStats } from './lib/testruns.mjs';
 import { toMarkdown, toResult } from './lib/render.mjs';
 import { readResult, toComparison } from './lib/compare.mjs';
 
@@ -119,6 +120,62 @@ function findSessions({ change, logs, files }) {
   return { sessions, where: `the logs folder ${dir}` };
 }
 
+const KIT_VERSION = /^x-sdd-kit:[ \t]*["']?([0-9A-Za-z][0-9A-Za-z.+-]*)/m;
+const ARCHIVED = /^\d{4}-\d{2}-\d{2}-(.+)$/;
+
+/** The `x-sdd-kit` value of a `.openspec.yaml` file, or null when the file is missing or has none. */
+function versionInFile(file) {
+  try {
+    return KIT_VERSION.exec(readFileSync(file, 'utf8'))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The kit version stamped in the change on disk (spec requirement "Kit version from the change folder"): under each
+ * working folder in turn, `openspec/changes/<name>/.openspec.yaml`, otherwise the latest archived folder
+ * `openspec/changes/archive/<date>-<name>/.openspec.yaml`; null when none holds `x-sdd-kit`.
+ * @param {string[]} folders the working folders of the covered sessions, in session order
+ * @param {string} name
+ */
+export function kitVersionOnDisk(folders, name) {
+  for (const folder of new Set(folders.filter((f) => typeof f === 'string' && f))) {
+    const changes = join(folder, 'openspec', 'changes');
+    const active = versionInFile(join(changes, name, '.openspec.yaml'));
+    if (active) return active;
+    let archived = [];
+    try {
+      archived = readdirSync(join(changes, 'archive')).filter((d) => ARCHIVED.exec(d)?.[1] === name).sort().reverse();
+    } catch {
+      // no archive folder
+    }
+    for (const dir of archived) {
+      const version = versionInFile(join(changes, 'archive', dir, '.openspec.yaml'));
+      if (version) return version;
+    }
+  }
+  return null;
+}
+
+/** The union of intervals `{ from, to }`: sorted and disjoint. */
+function union(list) {
+  const out = [];
+  for (const { from, to } of [...list].filter((x) => x.to > x.from).sort((a, b) => a.from - b.from)) {
+    const last = out[out.length - 1];
+    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    else out.push({ from, to });
+  }
+  return out;
+}
+
+/** The time two lists of intervals share (each list sorted and disjoint). */
+function overlap(a, b) {
+  let ms = 0;
+  for (const x of a) for (const y of b) ms += Math.max(0, Math.min(x.to, y.to) - Math.max(x.from, y.from));
+  return ms;
+}
+
 /**
  * Gathers the numbers of a report (the input of render.mjs toResult).
  * @param {{ change: string|null, logs?: string, files: string[], breakAfterMs: number, testCommands?: string[] }} options
@@ -128,26 +185,32 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
   if (!change && !files.length) fail('a change name (--change <name>) or session files are needed');
   const { sessions: read, where } = findSessions({ change, logs, files });
 
+  // the counted part of a session: with a change, its spans in which the change is current (change.mjs); without
+  // one, the whole session as one span
   const covered = [];
   for (const session of read) {
     const events = buildEvents(session);
     if (change && !touchesChange(events, change)) continue;
-    const part = change ? countedPart(events, change) : events.start === null ? null : { start: events.start, end: events.end };
-    covered.push({ session, events, part });
+    let spans;
+    if (change) spans = changeSpans(events, change);
+    else spans = events.start === null ? [] : [{ start: events.start, end: events.end, endsAtCall: true }];
+    const part = spans.length ? { start: spans[0].start, end: spans[spans.length - 1].end } : null;
+    covered.push({ session, events, spans, part });
   }
   if (change && !covered.length) fail(`no session touches the change ${change} in ${where}`);
 
-  // the entries of waste.mjs: with a change, each session counts only its part and the subagents starting in it
-  const entries = covered.map(({ session, events, part }) => ({
+  // the entries of waste.mjs: with a change, each session counts only its spans and the subagents starting in them;
+  // `range` is the window from the first to the last span, `inRange` the spans themselves
+  const entries = covered.map(({ session, events, spans, part }) => ({
     sessionId: session.id,
     events,
-    ...(change ? { range: part ? [part.start, part.end] : [Infinity, -Infinity] } : {}),
+    ...(change ? { range: part ? [part.start, part.end] : [Infinity, -Infinity], inRange: (t) => inSpans(spans, t) } : {}),
   }));
-  const inEntry = (entry, t) => !entry.range || (t !== null && t >= entry.range[0] && t <= entry.range[1]);
+  const inEntry = (entry, t) => !entry.inRange || entry.inRange(t);
   const subagentsOf = (entry) => entry.events.subagents.filter((s) => inEntry(entry, s.start));
 
-  // stages, only with a change
-  const segments = change ? stages(covered.map((c) => c.events), change, covered.map((c) => c.part)) : [];
+  // stages, only with a change: the spans of all sessions are the parts
+  const segments = change ? stages(covered.map((c) => c.events), change, covered.flatMap((c) => c.spans)) : [];
   const stageOf = (t) => {
     if (!change || !segments.length || !Number.isFinite(t)) return null;
     const at = stageAt(segments, t);
@@ -156,11 +219,26 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
     return (before.length ? before[before.length - 1] : segments[0]).stage;
   };
 
-  // kinds of time: main sessions only, summed over the counted parts
+  // kinds of time: main sessions only, summed over the spans; beside them the test time inside the subagents that
+  // start in the spans. The test and E2E time in all of each span is clipped to the stages inside that span.
   let kinds = { breakAfterMs: breakMs, time: {}, runs: [] };
-  for (const { events, part } of covered) {
-    if (part) kinds = addKinds(kinds, timeKinds(events, { start: part.start, end: part.end, breakAfterMs: breakMs, testCommands }));
-  }
+  const stageTestMs = new Map();
+  covered.forEach(({ events, spans }, i) => {
+    const subagents = subagentsOf(entries[i]);
+    for (const span of spans) {
+      const part = timeKinds(events, { start: span.start, end: span.end, breakAfterMs: breakMs, testCommands, subagents });
+      kinds = addKinds(kinds, part);
+      const moments = Object.values(part.testIntervals ?? {}).flat();
+      for (const stage of new Set(segments.map((s) => s.stage))) {
+        const inStage = union(
+          segments
+            .filter((s) => s.stage === stage)
+            .map((s) => ({ from: Math.max(s.start, span.start), to: Math.min(s.end, span.end) })),
+        );
+        stageTestMs.set(stage, (stageTestMs.get(stage) ?? 0) + overlap(moments, inStage));
+      }
+    }
+  });
 
   // tokens per stage, by the time of each model call (a subagent's calls outside the parts go to its start's stage)
   const stageTokens = new Map();
@@ -183,7 +261,7 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
   // the sessions
   let total = 0;
   let unrecognised = 0;
-  const sessionRows = covered.map(({ session, events, part }, i) => {
+  const sessionRows = covered.map(({ session, events, spans, part }, i) => {
     const entry = entries[i];
     const subs = subagentsOf(entry);
     total += session.total;
@@ -196,8 +274,8 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
       id: session.id,
       start: part?.start ?? null,
       end: part?.end ?? null,
-      elapsedMs: part ? part.end - part.start : 0,
-      otherChanges: change ? otherChanges(events, part, change) : [],
+      elapsedMs: spans.reduce((sum, span) => sum + (span.end - span.start), 0),
+      otherChanges: change ? otherChanges(events, change) : [],
       subagents: subs.length,
       tokens: tokenTotals([entry]).total,
     };
@@ -220,7 +298,23 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
 
   const withStage = (item) => ({ ...item, stage: stageOf(item.start) });
   const classify = (command) => classifyCommand(command, { testCommands });
-  const runs = testRuns(entries, classify);
+  const runs = testRunStats(entries, { testCommands });
+  const runsByStage = new Map();
+  for (const run of runs.runs) {
+    const stage = stageOf(run.start);
+    if (!runsByStage.has(stage)) runsByStage.set(stage, { test: 0, e2e: 0 });
+    runsByStage.get(stage)[run.kind] += 1;
+  }
+  const testStages = stageRows.map(({ stage, ms }) => ({
+    stage,
+    ms,
+    testRuns: runsByStage.get(stage)?.test ?? 0,
+    e2eRuns: runsByStage.get(stage)?.e2e ?? 0,
+    testAndE2eMs: stageTestMs.get(stage) ?? 0,
+  }));
+  const runNumbers = ({ count, ms, scopes, failed, rerunsWithoutWrite, rerunsAfterFailure, narrowed, red }) => ({
+    count, ms, scopes, failed, rerunsWithoutWrite, rerunsAfterFailure, narrowed, red,
+  });
   const waste = findWaste(entries, { classify });
   for (const w of Object.values(waste)) w.examples = w.examples.map(withStage);
   const top = topLists(entries);
@@ -231,6 +325,7 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
       version = kitVersion(session, change);
       if (version) break;
     }
+    version ??= kitVersionOnDisk(covered.map((c) => c.events.cwd), change);
   }
 
   return {
@@ -241,11 +336,15 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
     sessions: sessionRows,
     elapsedMs: kinds.elapsed ?? 0,
     time: kinds.time,
+    testTime: { subagentTestMs: kinds.subagentTestMs ?? 0, subagentE2eMs: kinds.subagentE2eMs ?? 0, testAndE2eMs: kinds.testAndE2eMs ?? 0 },
     stages: stageRows,
+    testStages,
     tokens: tokenTotals(entries),
     subagents: subagentRows,
     hooks: hookStats(entries),
-    tests: { test: runs.test, e2e: runs.e2e, runs: runs.runs.map(withStage) },
+    hookBlocks: hookBlockList(entries),
+    tests: { test: { count: runs.test.count, ms: runs.test.ms }, e2e: { count: runs.e2e.count, ms: runs.e2e.ms }, runs: runs.runs.map(withStage) },
+    testRuns: { test: runNumbers(runs.test), e2e: runNumbers(runs.e2e) },
     waste,
     top: { byTime: top.byTime.map(withStage), byTokens: top.byTokens.map(withStage) },
     unrecognised: { count: unrecognised, total },

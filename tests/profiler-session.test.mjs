@@ -202,7 +202,7 @@ test('only typed text is a human message; turn ends, hooks, blocks and API retri
   assert.ok(!JSON.stringify(e.humanMessages).includes('start'), 'no prompt text is kept');
   assert.deepEqual(e.assistantTurnEnds, [T('10:00:10'), T('10:01:00')]);
   assert.deepEqual(e.hookRuns, [{ name: 'PreToolUse:Write', event: 'PreToolUse', durationMs: 1200, start: T('10:00:06') - 1200, end: T('10:00:06') }]);
-  assert.deepEqual(e.hookBlocks, [{ hookName: 'Stop', hookEvent: 'Stop', time: T('10:00:11') }]);
+  assert.deepEqual(e.hookBlocks, [{ hookName: 'Stop', hookEvent: 'Stop', time: T('10:00:11'), toolUseId: 'x', message: 'blocked', source: 'attachment' }]);
   assert.deepEqual(e.apiRetries, [{ start: T('10:00:20'), retryInMs: 30000, end: T('10:00:50') }]);
   assert.equal(e.start, T('10:00:00'));
   assert.equal(e.end, T('10:20:00'));
@@ -237,9 +237,78 @@ test('task notifications are events of their own, not human messages', () => {
     .inserted('10:31:00', '<system-reminder>x</system-reminder>', { meta: false })
     .model('10:31:30', {});
   const e = buildEvents(readSession(log.write(tmp())));
-  assert.deepEqual(e.taskNotifications, [{ time: T('10:25:00') }, { time: T('10:30:00') }]);
+  assert.deepEqual(e.taskNotifications, [
+    { time: T('10:25:00'), toolUseId: null, status: 'completed' },
+    { time: T('10:30:00'), toolUseId: null, status: null },
+  ]);
   assert.deepEqual(e.humanMessages.map((m) => m.time), [T('10:00:00')]);
   assert.ok(!JSON.stringify(e.taskNotifications).includes('task-id'), 'no notification text is kept');
+});
+
+test('a task notification keeps its tool-use id and status and no other text', () => {
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00', 'start')
+    .model('10:00:05', { tools: [{ id: 'tb', name: 'Bash', input: { command: 'npm test', run_in_background: true } }] })
+    .result('10:00:06', 'tb', { text: 'Command running in background with ID: b1' })
+    .model('10:00:10', {})
+    .notification('10:06:00', 'b1', { toolUseId: 'tb', status: 'failed', summary: 'secret summary text' });
+  const e = buildEvents(readSession(log.write(tmp())));
+  assert.deepEqual(e.taskNotifications, [{ time: T('10:06:00'), toolUseId: 'tb', status: 'failed' }]);
+  const text = JSON.stringify(e.taskNotifications);
+  assert.ok(!text.includes('secret summary text') && !text.includes('b1'), 'no other notification text is kept');
+});
+
+test('a tool call keeps whether it ran in the background', () => {
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00')
+    .model('10:00:05', {
+      tools: [
+        { id: 't1', name: 'Bash', input: { command: 'npm test', run_in_background: true } },
+        { id: 't2', name: 'Bash', input: { command: 'npm test', run_in_background: false } },
+        { id: 't3', name: 'Bash', input: { command: 'ls' } },
+      ],
+    });
+  const { toolCalls } = buildEvents(readSession(log.write(tmp())));
+  assert.deepEqual(toolCalls.map((c) => [c.id, c.background]), [['t1', true], ['t2', false], ['t3', false]]);
+});
+
+test('the events keep the first working folder of the log, also for subagents', () => {
+  const log = sessionLog({ id: 's1', cwd: '/work/app' }).human('10:00:00').model('10:00:05', {});
+  log.subagent({ id: 'a1' }).human('10:00:06', 'task').model('10:00:10', {});
+  log.record({ type: 'user', cwd: '/work/other', timestamp: new Date(T('10:00:20')).toISOString(), message: { role: 'user', content: 'x' } });
+  const e = buildEvents(readSession(log.write(tmp())));
+  assert.equal(e.cwd, '/work/app');
+  assert.equal(e.subagents[0].events.cwd, '/work/app');
+  const none = buildEvents(readSession(sessionLog({ id: 's2' }).human('10:00:00').write(tmp())));
+  assert.equal(none.cwd, null);
+});
+
+test('an error tool result that starts with a hook error is a hook block with its message', () => {
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00')
+    .model('10:00:02', {
+      tools: [
+        { id: 't1', name: 'Bash', input: { command: 'npm test' } },
+        { id: 't2', name: 'Write', input: { file_path: '/p/a.js' } },
+        { id: 't3', name: 'Bash', input: { command: 'ls' } },
+        { id: 't4', name: 'Bash', input: { command: 'cat x' } },
+      ],
+    })
+    .result('10:00:03', 't1', {
+      isError: true,
+      text: 'PreToolUse:Bash hook error: [node "h/test-run-guard.mjs"]: sdd-kit test-run-guard: no duration\nWrite the duration first',
+    })
+    .result('10:00:04', 't2', { isError: true, text: 'PostToolUse:Write hook error: [node h.mjs]: check failed' })
+    .result('10:00:05', 't3', { isError: true, text: 'Exit code 1\nPreToolUse:Bash hook error: [x]: not at the start' })
+    .result('10:00:06', 't4', { text: 'PreToolUse:Bash hook error: [x]: not an error result' })
+    .hookBlock('10:00:07', { name: 'PreToolUse:Write', toolUseId: 't9' });
+  const e = buildEvents(readSession(log.write(tmp())));
+  assert.deepEqual(e.hookBlocks, [
+    { hookName: 'PreToolUse:Bash', hookEvent: 'PreToolUse', time: T('10:00:03'), toolUseId: 't1', message: 'sdd-kit test-run-guard: no duration', source: 'result' },
+    { hookName: 'PostToolUse:Write', hookEvent: 'PostToolUse', time: T('10:00:04'), toolUseId: 't2', message: 'check failed', source: 'result' },
+    { hookName: 'PreToolUse:Write', hookEvent: 'PreToolUse', time: T('10:00:07'), toolUseId: 't9', message: 'blocked', source: 'attachment' },
+  ]);
+  assert.ok(!JSON.stringify(e).includes('Write the duration first'), 'only the first line of the message is kept');
 });
 
 test('readSubagents returns nothing for a session without a subagents folder', () => {

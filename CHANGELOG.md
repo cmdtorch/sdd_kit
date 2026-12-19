@@ -5,6 +5,47 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## 0.13.0 — 2026-12-20
+
+A lighter test loop during apply. In the main client project tests, quality checks and the polling of background
+runs took about a third of the active time of a change. Most of it was avoidable: full quality checks inside task
+groups, test runs repeated only to see output cut by `| tail` or `| grep`, and polling of background runs. Not
+breaking: changes in flight follow the new rules after the update, and nothing in a project needs editing.
+
+- **Quick check.** `openspec/test-commands.md` accepts an optional item ``- Quick check: `<command>` `` with the
+  placeholder `<files>`, for example ``- Quick check: `npx eslint <files>` ``. You add it by hand; the agent never
+  proposes it. An item without `<files>` counts as no quick check. Each task-group or fix subagent runs it once after
+  its tests pass, on the files it created or changed, with two fix attempts of its own; a check still failing is the
+  new stop "failing check", handled like a failing test. Subagents run no other quality check; the project's full
+  quality checks run once, at the end of apply.
+- **Test output in a log file.** Every test and quality-check run of apply writes its full output to a new log file
+  in the system temporary folder, and the agent reads that file. A run is not piped into `tail`, `head` or `grep`,
+  and a command does not run again only to see more of its output. E2E runs through `e2e-run.mjs` do not change.
+- **Subagents run in the foreground.** A `task-implementer` subagent runs its tests and the quick check in the
+  foreground with the 10-minute Bash limit, never in the background. A command written as longer than 10 minutes,
+  or a run that reaches the limit, ends the subagent with the new stop "run cut at the time limit": the main agent
+  shows you the command and the end of its log and suggests a duration or a narrower command. The main agent keeps
+  starting its own long runs in the background.
+- **No failed-only command in subagents.** After a fix a subagent reruns the failing test files, each with the
+  one-file command. The main agent uses the failed-only command only while no subagent runs. The `test-run-guard`
+  message to a subagent changes accordingly; its matching does not.
+- **The subagent's test rules in its definition.** `.claude/agents/task-implementer.md` gets the sections `## Tests`
+  and `## Report`; the subagent no longer reads `openspec/protocols/testing.md`, which keeps the main agent's rules.
+- **Heredoc bodies are data.** The `test-run-guard` hook no longer looks at the body of a heredoc (`<<WORD`,
+  `<<-WORD`, a quoted word) up to its delimiter line, so a subagent can write a file with a line equal to the
+  full-suite command. The line with the `<<` operator and the lines after the delimiter are still matched; a
+  here-string `<<<` is not a heredoc.
+- Updated texts: `testing.md`, `subagents.md`, `apply.md`, `task-implementer.md`, `lib/test-commands.mjs`
+  (`quickCheck`, `quickCheckLine`), the guides and the site.
+
+Upgrading from 0.12.0: run `npx github:cmdtorch/sdd_kit#v0.13.0 update`, review the diff and commit it. Add a
+`Quick check` item to `openspec/test-commands.md` when you want quick checks in task groups.
+
+**Repository only (not shipped in the kit):** the maintainers' profiler now counts test and E2E time inside
+subagents and background runs, attributes time to the change worked on, reads the kit version from `.openspec.yaml`,
+counts hook blocks from tool results, has the sections "Test time by stage", "Test runs" and "Hook blocks", and
+writes format 2 (`compare` reads formats 1 and 2).
+
 ## 0.12.0 — 2026-12-19
 
 The test-case schemas are removed. Only 16 of 289 changes of the main client project used them, and the starter

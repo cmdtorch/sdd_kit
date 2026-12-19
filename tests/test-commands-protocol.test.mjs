@@ -101,8 +101,35 @@ describe('the test commands file: draft and confirmation', () => {
   // @scenario workflow/test-commands :: Quality checks stay in the instructions
   test('the file holds test commands only; a lint command of the README stays out of the draft', () => {
     const s = commandsFile();
-    assert.match(s, /The file holds test commands only: no quality-check command \(lint, types, build\), no start or stop command and no address of the application/);
+    assert.match(s, /The file holds test commands and, optionally, the quick check: no other quality-check command \(lint, types, build\), no start or stop command and no address of the application/);
     assert.match(s, /A draft for a project whose README names `make test` and `make lint` holds `make test` and no line for `make lint`/);
+  });
+});
+
+describe('the test commands file: the quick check', () => {
+  // @scenario workflow/test-commands :: Paths from the clone's root
+  test('the quick check takes the paths from the root of the repository where it runs, in a meta-repository the clone', () => {
+    const s = commandsFile();
+    assert.match(s, /The optional `Quick check` item holds a quality-check command for single files, with the placeholder `<files>`: ``- Quick check: `npx eslint <files>` ``/);
+    assert.match(s, /replace `<files>` with those files, separated by single spaces, each as a path relative to the root of the repository where the command runs: in a meta-repository the root of the group's clone/);
+    assert.match(s, /a `\[frontend\]` group whose clone `frontend` lies in the folder `frontend\/` changed `frontend\/src\/cart\.ts` and `frontend\/src\/cart\.test\.ts`: it runs `npx eslint src\/cart\.ts src\/cart\.test\.ts` in the clone/);
+    assert.match(s, /A `Quick check` item without `<files>` \(``- Quick check: `make lint` ``\) counts as no quick check/);
+    assert.match(s, /each `## Repository: <name>` section has its own `Quick check` item/);
+  });
+
+  // @scenario workflow/test-commands :: Draft holds no quick check
+  test('the draft never proposes a Quick check item, also when the README names a lint command for files', () => {
+    const s = commandsFile();
+    assert.match(s, /Never propose a `Quick check` item, neither in a draft nor in the ready message, also when the project's instructions name a quality-check command that accepts files: only the developer adds it/);
+    assert.match(s, /A draft for a project whose README names `make test` and `npx eslint <path>` holds no `Quick check` item/);
+  });
+
+  // @scenario workflow/test-commands :: Ready message proposes no quick check
+  test('a file without the Quick check item lacks no command, and the ready message proposes none', () => {
+    const s = commandsFile();
+    assert.match(s, /A file without the item lacks no command: a file with `One file:`, `Failed only:` and `Full suite:` items and no `Quick check` item gets no proposal in the ready message, also when the README names `npx eslint <path>`/);
+    const ready = sectionOf(protocol('apply.md'), 'Ready message', 'apply.md');
+    assert.match(ready, /It never proposes a `Quick check` item \(`openspec\/protocols\/testing\.md` §8\)/);
   });
 });
 

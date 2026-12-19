@@ -8,8 +8,9 @@ version). A change without the stamp, or stamped below 0.5.0, is implemented and
 You are the main agent: you orchestrate and edit no project code or tests yourself. Hand every task group of
 `tasks.md` before the final group to a new subagent, one subagent per group, whatever the size of the change: a
 change with a single group also runs it in a subagent, not in the main agent. No setting switches this off.
-Stops, the project boundary and the report stay as `openspec/protocols/apply.md` says; how tests are written
-and run: `openspec/protocols/testing.md`.
+Stops, the project boundary and the report stay as `openspec/protocols/apply.md` says; your test rules as the main
+agent: `openspec/protocols/testing.md`. A subagent's test rules are in the section `## Tests` of its definition
+`.claude/agents/task-implementer.md`; do not ask it to read `openspec/protocols/testing.md`.
 
 ## 1. Plan lines
 
@@ -132,13 +133,27 @@ reports the stop to you; you ask the developer.
   attempts and group 4 does not depend on group 2: complete group 4 through a subagent, then show the failing
   test.
 - **Test command.** A subagent that meets a command of `openspec/test-commands.md` that does not start the tests
-  ends and reports the stop. Handle it like the environment stop: let the running subagents finish, complete
-  through subagents the groups that do not need that command and do not depend on the stopped group, then show the
-  developer the command and its output. Example: in a meta-repository the one-file command of the `backend`
+  ends and reports the stop; a quick-check command that does not start before any file is checked is this stop too.
+  Handle it like the environment stop: let the running subagents finish, complete through subagents the groups that
+  do not need that command and do not depend on the stopped group, then show the developer the command and its
+  output. Example: in a meta-repository the one-file command of the `backend`
   section does not work and a `[frontend]` group does not depend on the stopped `[backend]` group: complete the
   frontend group through a subagent, then show the developer the backend command and its output. When every
   remaining group needs the command, for example in a project with one repository where the one-file command does
   not work, start no further group and ask the developer.
+- **Failing check.** A quick check still failing after two fix attempts (a stop report of the kind "failing check"
+  that names the command and the error) is handled like a failing test: first complete, through subagents, the
+  groups that do not depend on the stopped group, then show the developer the command and the error. Example: the
+  quick check of group 2 still fails with an error in `api/orders.ts` after two fix attempts and group 4 does not
+  depend on group 2: complete group 4 through a subagent, then show the failing check.
+- **Run cut at the time limit.** A subagent that does not start a command written as longer than 10 minutes, or
+  whose run reached the 10-minute limit, ends and reports the stop. Handle it like the stop for a test command:
+  complete through subagents the groups that do not depend on the stopped group, then show the developer the command
+  and the end of the log file named in the stop report, and suggest writing the command's duration in
+  `openspec/test-commands.md` or a narrower command. Do not start that command in the background yourself. Example:
+  group 2's subagent reports that `make test FILE=api/tests/test_orders.py` reached the 10-minute limit and group 4
+  does not depend on group 2: complete group 4 through a subagent, then show the command and the end of its log, and
+  do not start `make test FILE=api/tests/test_orders.py` in the background.
 - **Failed start check.** The start check runs before any subagent starts. When it fails, no implementation
   subagent starts: report what failed and offer the ways of `openspec/protocols/apply.md` §4.
 
@@ -152,11 +167,12 @@ You run the final group yourself:
    finding of one review to one new subagent together; edit no test or code file yourself.
 2. Make one run of all the change's own test files and the quality checks yourself
    (`openspec/protocols/testing.md` §6): the own test files of every group, each with the one-file command, plus
-   the project's quality checks (lint, types, build); no folder of tests and not the full suite. Report the
+   the project's quality checks (lint, types, build); no folder of tests and not the full suite. The project's
+   quality checks run here once, also when `openspec/test-commands.md` has a `Quick check` item. Report the
    commands and their result to the developer. When they pass, start no subagent. When a command fails, hand the
-   fix to one new subagent together with the failing output; it reruns only the failing files, or only the failed
-   tests with the failed-only command. Then run the failed commands again yourself: only the failing files and the
-   failed quality checks, no second run of all the own test files. After the second failed fix attempt stop and
+   fix to one new subagent together with the failing output; it reruns only the failing files, each with the
+   one-file command. Then run the failed commands again yourself: only the failing files, each with the one-file
+   command and not the failed-only command, and the failed quality checks, no second run of all the own test files. After the second failed fix attempt stop and
    show the developer the failures. Start a run in the background when it is long
    (`openspec/protocols/testing.md` §5) and read its result when the run has ended. Run the full suite only when
    the developer explicitly asks for it, after you say how long it takes (`openspec/protocols/testing.md` §6); its
@@ -178,9 +194,10 @@ subagent.
 
 **The subagent.** Every implementation subagent of apply (a task group, a replacement, a collision fix, a review
 fix, a fix after the end run, writing the E2E tests, an E2E fix) is a `task-implementer` subagent. Give it the change
-name, its tasks or its fix, and what it must know (files changed by another group, the developer's answer). It
-starts no other subagent, asks the developer nothing, edits no planning artifact and no `tasks.md`, and ends
-with a stop report or its tasks done, its test result and its `Changed files:` list.
+name, its tasks or its fix, and what it must know (files changed by another group, the developer's answer). Its test
+rules are in the section `## Tests` of its definition. It starts no other subagent, asks the developer nothing,
+edits no planning artifact and no `tasks.md`, and ends with a stop report or its tasks done, its test result, the
+quick-check command and its result when it ran one, and its `Changed files:` list.
 
 **Model.** Before the first group, run `node openspec/tooling/bin/subagent-model.mjs` and pass that model to the
 subagents of task groups, their replacements and collision fixes. `inherit` means: pass no model, the subagent

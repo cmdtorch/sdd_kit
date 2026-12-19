@@ -83,6 +83,38 @@ test('background work is a row, and a result without it compares as 0', () => {
   assert.ok(names.indexOf('time: background work') < names.indexOf('time: waiting for a human'));
 });
 
+// @scenario profiler/comparison :: Tests inside subagents compared
+test('the test and E2E rows compare two format-2 results', () => {
+  const runs = (count, red) => ({ test: { count, rerunsAfterFailure: 1, red }, e2e: { count: 2 } });
+  const { rows } = compare(
+    result({ time: { tests: 2 * MIN }, testTime: { subagentTestMs: 3 * MIN, subagentE2eMs: MIN }, testRuns: runs(5, 1) }),
+    result({ time: { tests: 2 * MIN }, testTime: { subagentTestMs: 6 * MIN, subagentE2eMs: MIN }, testRuns: runs(8, 1) }),
+  );
+  assert.deepEqual(rows.get('time: tests inside subagents'), ['time: tests inside subagents', '3.0 min', '6.0 min', '+3.0 min', '+100 %', 'grown']);
+  assert.deepEqual(rows.get('time: E2E inside subagents'), ['time: E2E inside subagents', '1.0 min', '1.0 min', '0.0 min', '0 %', '']);
+  assert.deepEqual(rows.get('time: test and E2E in all'), ['time: test and E2E in all', '6.0 min', '9.0 min', '+3.0 min', '+50 %', 'grown']);
+  assert.deepEqual(rows.get('test runs'), ['test runs', '5', '8', '+3', '+60 %', 'grown']);
+  assert.deepEqual(rows.get('E2E runs'), ['E2E runs', '2', '2', '0', '0 %', '']);
+  assert.deepEqual(rows.get('reruns after a failure'), ['reruns after a failure', '1', '1', '0', '0 %', '']);
+  assert.deepEqual(rows.get('red runs'), ['red runs', '1', '1', '0', '0 %', '']);
+  // the time rows follow the kinds of time, the run rows follow the subagent count
+  const names = [...rows.keys()];
+  const at = (n) => names.indexOf(n);
+  assert.equal(at('time: tests inside subagents'), at('time: other') + 1);
+  assert.equal(at('time: E2E inside subagents'), at('time: tests inside subagents') + 1);
+  assert.equal(at('time: test and E2E in all'), at('time: E2E inside subagents') + 1);
+  assert.deepEqual(names.slice(at('subagents') + 1, at('subagents') + 5), ['test runs', 'E2E runs', 'reruns after a failure', 'red runs']);
+});
+
+// @scenario profiler/comparison :: A format 1 result has no test rows
+test('a format-1 result shows — in the test and E2E rows', () => {
+  const { rows } = compare(formatOne(), result({ testRuns: { test: { count: 6, red: 4 } } }));
+  assert.deepEqual(rows.get('red runs'), ['red runs', '—', '4', '—', '—', '']);
+  for (const metric of ['time: tests inside subagents', 'time: E2E inside subagents', 'time: test and E2E in all', 'test runs', 'E2E runs', 'reruns after a failure']) {
+    assert.equal(rows.get(metric)[1], '—', metric);
+  }
+});
+
 // @scenario profiler/comparison :: Different break thresholds
 test('different break thresholds print a note above the table', () => {
   const { text } = compare(result({ breakAfterMs: 30 * MIN }), result({ breakAfterMs: 60 * MIN }));
@@ -212,10 +244,49 @@ test('compare exits 1 naming a result file that is not valid JSON', () => {
 // @scenario profiler/comparison :: Unknown format version
 test('compare exits 1 naming the file and an unknown format version', () => {
   const dir = tmp();
-  const base = writeResult(dir, 'base.json', { ...result(), format: 2 });
+  const base = writeResult(dir, 'base.json', { ...result(), format: 3 });
   const next = writeResult(dir, 'new.json', result());
   const r = run(['compare', base, next]);
   assert.equal(r.status, 1);
   assert.ok(r.stderr.includes(base), r.stderr);
-  assert.match(r.stderr, /format version 2\b/);
+  assert.match(r.stderr, /format version 3\b/);
 });
+
+/** A format-1 result: format 2 without the fields format 2 added, other changes as a list of names. */
+function formatOne(raw = {}) {
+  const r = result(raw);
+  delete r.testTime;
+  delete r.testStages;
+  delete r.testRuns;
+  delete r.hookBlocks;
+  return { ...r, format: 1, sessions: r.sessions.map((s) => ({ ...s, otherChanges: s.otherChanges.map((o) => o.name) })) };
+}
+
+// @scenario profiler/comparison :: Format 1 against format 2
+test('compare of a format-1 and a format-2 result exits 0 with a note above the table', () => {
+  const dir = tmp();
+  const session = { id: 's1', start: '2026-12-01T10:00:00Z', end: '2026-12-01T11:00:00Z', elapsedMs: 60 * MIN, otherChanges: [{ name: 'other', ms: 5 * MIN }], subagents: 0, tokens: {} };
+  const base = writeResult(dir, 'base.json', formatOne({ sessions: [session] }));
+  const next = writeResult(dir, 'new.json', result({ sessions: [session] }));
+  const r = run(['compare', base, next]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  const note = r.stdout.search(/^Note: .*format version/m);
+  assert.ok(note >= 0, r.stdout);
+  assert.ok(note < r.stdout.indexOf('| metric'), r.stdout);
+  const line = r.stdout.slice(note).split('\n')[0];
+  assert.match(line, /\b1\b/);
+  assert.match(line, /\b2\b/);
+  for (const part of ['elapsed time', 'kinds of time', 'test and E2E rows', 'hook blocks']) assert.ok(line.includes(part), line);
+  assert.match(line, /counted differently/);
+  assert.match(r.stdout, /^\| red runs \|/m);
+});
+
+// @scenario profiler/comparison :: Same format
+test('two results of the same format get no note about format versions', () => {
+  const { text } = compare(result(), result());
+  assert.doesNotMatch(text, /format version/);
+  const old = compare(formatOne(), formatOne()).text;
+  assert.doesNotMatch(old, /format version/);
+});
+

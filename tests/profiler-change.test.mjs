@@ -10,10 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { sessionLog, toMs } from './helpers/session-log.mjs';
 import { listSessionFiles, readSession } from '../profiler/lib/logs.mjs';
 import { buildEvents } from '../profiler/lib/session.mjs';
+import { classifyCommand } from '../profiler/lib/timeline.mjs';
 import {
   changePattern,
   touchesChange,
   countedPart,
+  changeSpans,
   otherChanges,
   kitVersion,
   stageEvents,
@@ -146,7 +148,7 @@ test('text written into a file does not name another change inside the part', ()
   });
   read(log, '10:03', 'openspec/changes/add-export/tasks.md');
   const events = eventsOf(log);
-  assert.deepEqual(otherChanges(events, countedPart(events, 'add-export'), 'add-export'), []);
+  assert.deepEqual(otherChanges(events, 'add-export'), []);
 });
 
 // @scenario profiler/session-report :: Files and a change name
@@ -169,10 +171,11 @@ test('of two named files only the one that touches the change is covered', () =>
   assert.doesNotMatch(r.stdout, /second/);
 });
 
-// --- The counted part ------------------------------------------------------------------------------------------
+// --- The counted part: the spans of the current change ------------------------------------------------------
 
-// @scenario profiler/session-report :: A session with two changes
-test('the counted part runs from the first to the last mention of the change', () => {
+const spanMs = (spans) => spans.reduce((sum, s) => sum + (s.end - s.start), 0);
+
+test('the counted part ends where another change becomes current', () => {
   const log = sessionLog().human('09:00');
   edit(log, '09:00', 'openspec/changes/other/proposal.md');
   edit(log, '09:59', 'openspec/changes/other/tasks.md');
@@ -180,21 +183,21 @@ test('the counted part runs from the first to the last mention of the change', (
   edit(log, '10:45', 'src/export.js');
   bash(log, '11:30', 'openspec validate --change add-export');
   edit(log, '12:00', 'openspec/changes/other/design.md');
+  edit(log, '13:00', 'openspec/changes/other/tasks.md');
   const events = eventsOf(log);
-  const part = countedPart(events, 'add-export');
-  assert.deepEqual(part, { start: T('10:00'), end: T('11:30') });
-  assert.equal(part.end - part.start, 90 * MIN);
-  assert.deepEqual(otherChanges(events, part, 'add-export'), []);
+  assert.deepEqual(changeSpans(events, 'add-export'), [{ start: T('10:00'), end: T('12:00'), endsAtCall: false }]);
+  assert.deepEqual(countedPart(events, 'add-export'), { start: T('10:00'), end: T('12:00') });
+  assert.deepEqual(otherChanges(events, 'add-export'), []);
 });
 
 test('a session that does not touch the change has no counted part', () => {
   const log = sessionLog().human('09:00');
   edit(log, '09:01', 'src/a.js');
   assert.equal(countedPart(eventsOf(log), 'add-export'), null);
+  assert.deepEqual(changeSpans(eventsOf(log), 'add-export'), []);
 });
 
-// @scenario profiler/session-report :: Another change inside the part
-test('another change touched inside the part is named', () => {
+test('the other changes current inside the counted part are named with their time', () => {
   const log = sessionLog().human('10:00');
   edit(log, '10:00', 'openspec/changes/add-export/tasks.md');
   read(log, '10:30', 'openspec/changes/other/design.md');
@@ -204,7 +207,68 @@ test('another change touched inside the part is named', () => {
   edit(log, '11:00', 'openspec/changes/add-export/tasks.md');
   read(log, '11:30', 'openspec/changes/late/tasks.md');
   const events = eventsOf(log);
-  assert.deepEqual(otherChanges(events, countedPart(events, 'add-export'), 'add-export'), ['old-one', 'other', 'third-one']);
+  assert.deepEqual(changeSpans(events, 'add-export'), [
+    { start: T('10:00'), end: T('10:30'), endsAtCall: false },
+    { start: T('11:00'), end: T('11:30'), endsAtCall: false },
+  ]);
+  assert.deepEqual(otherChanges(events, 'add-export'), [
+    { name: 'other', ms: 10 * MIN },
+    { name: 'third-one', ms: 20 * MIN },
+  ]);
+});
+
+// @scenario profiler/session-report :: Reading an archived change is not work on it
+test('a read of another change archived folder does not switch the change', () => {
+  const log = sessionLog().human('10:00');
+  edit(log, '10:00', 'openspec/changes/add-export/tasks.md');
+  read(log, '10:10', 'openspec/changes/archive/2026-12-01-other/design.md');
+  edit(log, '10:40', 'openspec/changes/add-export/tasks.md');
+  const events = eventsOf(log);
+  assert.equal(spanMs(changeSpans(events, 'add-export')), 40 * MIN);
+  assert.deepEqual(otherChanges(events, 'add-export'), []);
+
+  // the profiled change's own archived folder names it
+  const own = sessionLog().human('10:00');
+  edit(own, '10:00', 'openspec/changes/other/tasks.md');
+  read(own, '10:20', 'openspec/changes/archive/2026-12-01-add-export/design.md');
+  read(own, '10:50', 'openspec/changes/archive/2026-12-01-add-export/tasks.md');
+  assert.deepEqual(changeSpans(eventsOf(own), 'add-export'), [{ start: T('10:20'), end: T('10:50'), endsAtCall: true }]);
+});
+
+// @scenario profiler/session-report :: A call naming two changes keeps the current one
+test('a call that names two changes keeps the current change', () => {
+  const log = sessionLog().human('10:00');
+  edit(log, '10:00', 'openspec/changes/add-export/tasks.md');
+  bash(log, '10:20', 'ls openspec/changes/other openspec/changes/third');
+  edit(log, '10:40', 'openspec/changes/add-export/tasks.md');
+  const events = eventsOf(log);
+  assert.equal(spanMs(changeSpans(events, 'add-export')), 40 * MIN);
+  assert.deepEqual(otherChanges(events, 'add-export'), []);
+});
+
+// @scenario profiler/session-report :: Time after the last call is not counted
+test('the last span ends at the last call that names the change', () => {
+  const log = sessionLog().human('10:00');
+  edit(log, '10:00', 'openspec/changes/add-export/tasks.md');
+  edit(log, '10:30', 'openspec/changes/add-export/tasks.md');
+  edit(log, '11:00', 'src/a.js');
+  bash(log, '12:00', 'git status');
+  assert.deepEqual(changeSpans(eventsOf(log), 'add-export'), [{ start: T('10:00'), end: T('10:30'), endsAtCall: true }]);
+});
+
+// @scenario profiler/session-report :: Subagent calls do not switch the change
+test('a subagent call that names another change does not switch the change', () => {
+  const log = sessionLog().human('10:00');
+  edit(log, '10:00', 'openspec/changes/add-export/tasks.md');
+  const agent = log.subagent({ id: 'a1' });
+  agent.human('10:14', 'task');
+  agent.model('10:15', { tools: [{ id: 'sa1', name: 'Read', input: { file_path: `${ROOT}/openspec/changes/other/tasks.md` } }] });
+  agent.result('10:15:01', 'sa1');
+  edit(log, '10:30', 'openspec/changes/add-export/tasks.md');
+  const events = eventsOf(log);
+  assert.equal(events.subagents.length, 1);
+  assert.equal(spanMs(changeSpans(events, 'add-export')), 30 * MIN);
+  assert.deepEqual(otherChanges(events, 'add-export'), []);
 });
 
 // --- Kit version -----------------------------------------------------------------------------------------------
@@ -310,6 +374,21 @@ test('an E2E run before apply starts no E2E stage at all', () => {
   edit(log, '12:30', 'src/export.js');
   edit(log, '13:00', `${C}/tasks.md`);
   assert.deepEqual(durations(log), { start: 60 * MIN, tasks: 30 * MIN, apply: 30 * MIN });
+});
+
+// @scenario profiler/session-report :: A Playwright run starts no stage
+test('a Playwright run starts no E2E stage and belongs to the apply stage', () => {
+  const log = sessionLog().human('11:00');
+  write(log, '11:00', `${C}/tasks.md`);
+  edit(log, '12:00', 'src/export.js');
+  bash(log, '13:00', 'npx playwright test');
+  edit(log, '14:00', `${C}/tasks.md`);
+  const events = eventsOf(log);
+  const list = stages([events], 'add-export', [countedPart(events, 'add-export')]);
+  assert.deepEqual(list.map((s) => s.stage), ['tasks', 'apply']);
+  assert.equal(classifyCommand('npx playwright test'), 'e2e');
+  assert.equal(stageAt(list, T('13:00')), 'apply');
+  assert.ok(!stageEvents(events, 'add-export').some((s) => s.stage === 'e2e'));
 });
 
 // @scenario profiler/session-report :: Verify stage

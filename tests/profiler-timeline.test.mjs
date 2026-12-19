@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { sessionLog, toMs } from './helpers/session-log.mjs';
 import { parseJsonl } from '../profiler/lib/logs.mjs';
 import { buildEvents } from '../profiler/lib/session.mjs';
-import { KINDS, classifyCommand, timeKinds, addKinds } from '../profiler/lib/timeline.mjs';
+import { KINDS, classifyCommand, runCommand, runCommands, timeKinds, addKinds } from '../profiler/lib/timeline.mjs';
 
 const T = (at) => toMs(at);
 const S = 1000;
@@ -163,11 +163,11 @@ test('the runner list of the spec is found as words', () => {
     'python -m pytest -q',
     'npx vitest run',
     'npx jest src',
-    'npx playwright test e2e/a.spec.ts',
     'go test ./...',
     'cargo test --all',
   ]) assert.equal(classifyCommand(command), 'test', command);
   assert.equal(classifyCommand('node openspec/tooling/bin/e2e-run.mjs --change x -- -g "title"'), 'e2e');
+  assert.equal(classifyCommand('npx playwright test e2e/a.spec.ts'), 'e2e');
   for (const command of ['git status', 'cat jest.config.js', 'ls tests/test_pytest.py', 'npm install', 'npm testing', '', undefined]) {
     assert.equal(classifyCommand(command), null, String(command));
   }
@@ -190,7 +190,7 @@ test('a command that only names a runner is no run', () => {
   for (const [command, kind] of [
     ['cd backend && pytest tests/x.py', 'test'],
     ['node openspec/tooling/bin/e2e-run.mjs --change a', 'e2e'],
-    ['FOO=1 timeout 600 npx playwright test', 'test'],
+    ['FOO=1 timeout 600 npx playwright test', 'e2e'],
     ['npm run test -- a', 'test'],
     ['node --import ./tests/helpers/isolate-tmp.mjs --test tests/a.test.mjs', 'test'],
     ['python -m pytest', 'test'],
@@ -215,8 +215,13 @@ test('package manager and wrapper runs are test runs', () => {
     'npm --prefix web test',
     'uv run pytest',
     'poetry run pytest',
+    'npx vitest run',
+    'time npm test',
+    '/usr/bin/time -v node --test tests/a.test.mjs',
+    'time -p pytest -q',
+    '/usr/bin/time -f "%e s" -o /tmp/t.txt npm test',
   ]) assert.equal(classifyCommand(command), 'test', command);
-  for (const command of ['pnpm install', 'yarn add jest']) assert.equal(classifyCommand(command), null, command);
+  for (const command of ['pnpm install', 'yarn add jest', 'time git status', 'time']) assert.equal(classifyCommand(command), null, command);
 });
 
 // @scenario profiler/session-report :: Task runner test
@@ -229,7 +234,6 @@ test('a task-runner task named with test is a test run, other tasks are not', ()
     'task test',
     'cd backend && mise run be:test',
     'make -C backend test',
-    'pnpm run test:e2e-unit',
     'yarn test:unit',
     'mise r be:tests',
   ]) assert.equal(classifyCommand(command), 'test', command);
@@ -247,6 +251,89 @@ test('a task-runner task named with test is a test run, other tasks are not', ()
   assert.equal(kinds.time.tests, 3 * MIN);
   assert.equal(kinds.time.tools, 10 * S);
   assert.equal(kinds.testRuns, 1);
+});
+
+// @scenario profiler/session-report :: A runner inside a loop or a condition
+test('a runner after the shell words do, then, else, { and ! is a test run', () => {
+  for (const command of [
+    'for f in a b; do node --test tests/$f.test.mjs; done',
+    'if true; then npm test; fi',
+    '! pytest',
+    'if false; then echo no; else npm test; fi',
+    '{ npm test; } 2>&1 | tail -5',
+    'while true; do time npm test; done',
+  ]) assert.equal(classifyCommand(command), 'test', command);
+  for (const command of ['for f in a b; do echo $f; done', 'if true; then git status; fi', '! grep -q npm test.txt']) {
+    assert.equal(classifyCommand(command), null, command);
+  }
+});
+
+// @scenario profiler/session-report :: Playwright runs are E2E runs
+test('Playwright runs and e2e tasks are E2E runs, not test runs', () => {
+  const commands = ['npx playwright test', 'playwright test e2e/a.spec.ts', 'npm run test:e2e', 'mise run fe:e2e'];
+  for (const command of commands) assert.equal(classifyCommand(command), 'e2e', command);
+  for (const command of [
+    'pnpm exec playwright test',
+    'yarn playwright test --project chromium',
+    'pnpm run test:e2e-unit',
+    'yarn e2e:ci',
+    'make e2e',
+    'just e2e',
+    'task e2e',
+    'make test e2e',
+  ]) assert.equal(classifyCommand(command), 'e2e', command);
+  for (const command of ['npx playwright install', 'playwright show-report', 'npm run lint', 'cat e2e/a.spec.ts']) {
+    assert.notEqual(classifyCommand(command), 'test', command);
+  }
+  assert.equal(classifyCommand('npx playwright install'), null);
+  assert.equal(classifyCommand('cat e2e/a.spec.ts'), null);
+
+  const log = sessionLog().human('10:00:00');
+  commands.forEach((command, k) => {
+    const at = T('10:00:00') + k * 3 * MIN;
+    log.model(at, { tools: [{ id: `p${k}`, name: 'Bash', input: { command } }] }).result(at + 2 * MIN, `p${k}`);
+  });
+  const kinds = timeKinds(eventsOf(log));
+  assert.equal(kinds.e2eRuns, 4);
+  assert.equal(kinds.e2eRunMs, 8 * MIN);
+  assert.equal(kinds.time.e2e, 8 * MIN);
+  assert.equal(kinds.testRuns, 0);
+  assert.equal(kinds.time.tests, 0);
+});
+
+test('runCommand gives the kind, the runner and the words after the runner and its wrappers', () => {
+  const run = (command, options) => {
+    const r = runCommand(command, options);
+    return r && [r.kind, r.runner, r.words];
+  };
+  assert.deepEqual(run('npm test'), ['test', 'npm test', []]);
+  assert.deepEqual(run('cd web && CI=1 time npm --prefix web test -- a.test.js'), ['test', 'npm test', ['--', 'a.test.js']]);
+  assert.deepEqual(run('node --import ./tests/helpers/isolate-tmp.mjs --test tests/a.test.mjs'), [
+    'test',
+    'node',
+    ['--import', './tests/helpers/isolate-tmp.mjs', '--test', 'tests/a.test.mjs'],
+  ]);
+  assert.deepEqual(run('for f in tests/*.test.mjs; do node --test "$f"; done'), ['test', 'node', ['--test', '$f']]);
+  assert.deepEqual(run('uv run pytest tests/test_a.py::test_export'), ['test', 'pytest', ['tests/test_a.py::test_export']]);
+  assert.deepEqual(run('python -m pytest -q tests/unit/'), ['test', 'pytest', ['-q', 'tests/unit/']]);
+  assert.deepEqual(run('go test ./...'), ['test', 'go test', ['./...']]);
+  assert.deepEqual(run('npx playwright test --config e2e/playwright.config.ts'), ['e2e', 'playwright test', ['--config', 'e2e/playwright.config.ts']]);
+  assert.deepEqual(run('pnpm exec playwright test e2e/a.spec.ts'), ['e2e', 'playwright test', ['e2e/a.spec.ts']]);
+  assert.deepEqual(run('mise run be:test apps/x/tests/a.py'), ['test', 'mise run be:test', ['apps/x/tests/a.py']]);
+  assert.deepEqual(run('npm run test:e2e -- --grep x'), ['e2e', 'npm run test:e2e', ['--', '--grep', 'x']]);
+  assert.deepEqual(run('node openspec/tooling/bin/e2e-run.mjs --change a -- -g "t"'), ['e2e', 'e2e-run.mjs', ['--change', 'a', '--', '-g', 't']]);
+  assert.deepEqual(run('mise run fe:integration integration/a.spec.ts', { testCommands: ['mise run fe:integration'] }), [
+    'test',
+    'mise run fe:integration',
+    ['integration/a.spec.ts'],
+  ]);
+  assert.deepEqual(run('npm test && node openspec/tooling/bin/e2e-run.mjs --change a'), ['e2e', 'e2e-run.mjs', ['--change', 'a']]);
+  assert.equal(runCommand('git status'), null);
+  assert.equal(runCommand(undefined), null);
+  assert.deepEqual(
+    runCommands('npm test; npx playwright test').map((r) => [r.kind, r.runner]),
+    [['test', 'npm test'], ['e2e', 'playwright test']],
+  );
 });
 
 test('a test command prefix makes a matching simple command a test run', () => {
@@ -437,4 +524,159 @@ test('a session without timed records gives zero time', () => {
   const kinds = timeKinds(eventsOf(sessionLog()));
   assert.equal(kinds.elapsed, 0);
   assert.equal(sumOf(kinds.time), 0);
+});
+
+// Background runs and the test time inside subagents (change profiler-accuracy, group 4).
+
+/** Events of a main log with its subagent logs, parsed in memory (no files). */
+const eventsWithSubagents = (log) =>
+  buildEvents({
+    ...parseJsonl(log.text()),
+    subagents: log.subagents.map((s) => ({ id: s.sidechain.agentId, ...parseJsonl(s.text()), ...s.sidechain.meta })),
+  });
+
+/** A session whose model starts the background command `command` (call id `bg`) at 10:00, gets its result at
+ * `resultAt`, ends its turn at 10:01 and, when `notifyAt` is given, gets the linked task notification then. */
+function backgroundLog(command, { resultAt = '10:00:01', notifyAt = null, status = 'completed' } = {}) {
+  const log = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00', { tools: [{ id: 'bg', name: 'Bash', input: { command, run_in_background: true } }] })
+    .result(resultAt, 'bg', { text: 'Command running in background with ID: b1' })
+    .model('10:01:00');
+  if (notifyAt) log.notification(notifyAt, 'b1', { toolUseId: 'bg', status }).model(T(notifyAt) + 30 * S);
+  return log;
+}
+
+// @scenario profiler/session-report :: A background test run
+test('a background test run lasts from its call to its linked notification and counts as test runs', () => {
+  const kinds = timeKinds(eventsOf(backgroundLog('npm test', { notifyAt: '10:06:00' })), { start: T('10:00:00'), end: T('10:06:00') });
+  assert.equal(kinds.time.tests, 6 * MIN);
+  assert.equal(kinds.time.background, 0);
+  assert.equal(kinds.testRuns, 1);
+  assert.equal(kinds.testRunMs, 6 * MIN);
+  assert.deepEqual(kinds.runs.map((r) => [r.kind, r.durationMs, r.background, r.toolUseId, r.failed]), [['test', 6 * MIN, true, 'bg', false]]);
+  assert.equal(sumOf(kinds.time), kinds.elapsed);
+
+  const failed = timeKinds(eventsOf(backgroundLog('npm test', { notifyAt: '10:06:00', status: 'failed' })));
+  assert.equal(failed.runs[0].failed, true);
+  // a notification of another call is not linked
+  const other = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00', { tools: [{ id: 'bg', name: 'Bash', input: { command: 'npm test', run_in_background: true } }] })
+    .result('10:00:01', 'bg')
+    .model('10:01:00')
+    .notification('10:06:00', 'b2', { toolUseId: 'zz' });
+  assert.equal(timeKinds(eventsOf(other)).testRunMs, 1 * S);
+});
+
+// @scenario profiler/session-report :: A background command that is not a run
+test('a background command that is not a run keeps its pause as background', () => {
+  const kinds = timeKinds(eventsOf(backgroundLog('npm run build', { notifyAt: '10:05:00' })), { start: T('10:00:00'), end: T('10:05:00') });
+  assert.equal(kinds.time.background, 4 * MIN);
+  assert.equal(kinds.time.tests, 0);
+  assert.equal(kinds.testRuns + kinds.e2eRuns, 0);
+});
+
+// @scenario profiler/session-report :: A background run without its notification
+test('a background run without its notification lasts from its call to its result', () => {
+  const kinds = timeKinds(eventsOf(backgroundLog('npm test', { resultAt: '10:00:02' })));
+  assert.equal(kinds.testRuns, 1);
+  assert.equal(kinds.testRunMs, 2 * S);
+  assert.equal(kinds.time.tests, 2 * S);
+  assert.equal(kinds.runs[0].failed, false);
+});
+
+test('a background E2E run lasts to its notification as E2E runs', () => {
+  const kinds = timeKinds(eventsOf(backgroundLog('npx playwright test', { notifyAt: '10:04:00' })), { start: T('10:00:00'), end: T('10:04:00') });
+  assert.equal(kinds.time.e2e, 4 * MIN);
+  assert.equal(kinds.e2eRunMs, 4 * MIN);
+});
+
+/** A part of 20 minutes that is Agent calls from 10:00 to 10:20, one per entry of `subagentRuns`; each subagent
+ * runs its command from its `from` to its `to`. */
+function agentLog(subagentRuns) {
+  const tools = subagentRuns.map((_, k) => ({ id: `ag${k}`, name: 'Agent', input: { subagent_type: 'x' } }));
+  const log = sessionLog().human('09:59:00').model('10:00:00', { tools });
+  subagentRuns.forEach(({ command, from, to }, k) => {
+    log
+      .subagent({ id: `a${k}`, toolUseId: `ag${k}` })
+      .human('10:00:10', 'task')
+      .model(from, { tools: [{ id: `s${k}`, name: 'Bash', input: { command } }] })
+      .result(to, `s${k}`)
+      .model('10:19:00');
+  });
+  subagentRuns.forEach((_, k) => log.result('10:20:00', `ag${k}`));
+  return log;
+}
+
+// @scenario profiler/session-report :: Subagent test time on its own line
+test('the test time inside subagents is shown beside the kinds, outside their sum', () => {
+  const log = agentLog([{ command: 'npm test', from: '10:05:00', to: '10:08:00' }]);
+  const kinds = timeKinds(eventsWithSubagents(log), { start: T('10:00:00'), end: T('10:20:00') });
+  assert.equal(kinds.time.subagents, 20 * MIN);
+  assert.equal(kinds.time.tests, 0);
+  assert.equal(sumOf(kinds.time), 20 * MIN);
+  assert.equal(kinds.subagentTestMs, 3 * MIN);
+  assert.equal(kinds.subagentE2eMs, 0);
+  assert.equal(kinds.testAndE2eMs, 3 * MIN);
+  assert.equal(Math.round((kinds.testAndE2eMs / kinds.elapsed) * 100), 15);
+  assert.deepEqual(kinds.testIntervals.subagentTests, [{ from: T('10:05:00'), to: T('10:08:00') }]);
+  assert.deepEqual(kinds.subagentRuns.map((r) => [r.kind, r.agentId, r.durationMs]), [['test', 'a0', 3 * MIN]]);
+});
+
+// @scenario profiler/session-report :: Parallel subagents counted once
+test('parallel subagent runs at the same time count once', () => {
+  const log = agentLog([
+    { command: 'npm test', from: '10:05:00', to: '10:08:00' },
+    { command: 'npm test', from: '10:05:00', to: '10:08:00' },
+  ]);
+  const kinds = timeKinds(eventsWithSubagents(log), { start: T('10:00:00'), end: T('10:20:00') });
+  assert.equal(kinds.subagentTestMs, 3 * MIN);
+  assert.equal(kinds.testAndE2eMs, 3 * MIN);
+  const tests = kinds.subagentRuns.filter((r) => r.kind === 'test');
+  assert.equal(tests.length, 2);
+  assert.equal(tests.reduce((sum, r) => sum + r.durationMs, 0), 6 * MIN);
+});
+
+// @scenario profiler/session-report :: A subagent E2E run
+test('a subagent E2E run counts as E2E inside subagents, E2E before tests', () => {
+  const log = agentLog([{ command: 'npx playwright test', from: '10:05:00', to: '10:10:00' }]);
+  const kinds = timeKinds(eventsWithSubagents(log), { start: T('10:00:00'), end: T('10:20:00') });
+  assert.equal(kinds.subagentE2eMs, 5 * MIN);
+  assert.equal(kinds.subagentTestMs, 0);
+
+  const both = agentLog([
+    { command: 'npx playwright test', from: '10:05:00', to: '10:10:00' },
+    { command: 'npm test', from: '10:08:00', to: '10:12:00' },
+  ]);
+  const bothKinds = timeKinds(eventsWithSubagents(both), { start: T('10:00:00'), end: T('10:20:00') });
+  assert.equal(bothKinds.subagentE2eMs, 5 * MIN);
+  assert.equal(bothKinds.subagentTestMs, 2 * MIN);
+  assert.equal(bothKinds.testAndE2eMs, 7 * MIN);
+});
+
+test('subagent run moments that the kinds give to test runs are not counted again, and runs are clipped to the part', () => {
+  // a main background test run 10:00–10:06 (kind tests) while a subagent ran npm test 10:04–10:09 outside an Agent call
+  const log = backgroundLog('npm test', { notifyAt: '10:06:00' });
+  log.subagent({ id: 'a0' }).human('10:03:00', 'task').model('10:04:00', { tools: [{ id: 's0', name: 'Bash', input: { command: 'npm test' } }] }).result('10:09:00', 's0');
+  const kinds = timeKinds(eventsWithSubagents(log), { start: T('10:00:00'), end: T('10:08:00') });
+  assert.equal(kinds.time.tests, 6 * MIN);
+  assert.equal(kinds.subagentTestMs, 2 * MIN); // 10:06–10:08, clipped at the end of the part
+  assert.equal(kinds.testAndE2eMs, 8 * MIN);
+  assert.deepEqual(kinds.testIntervals.tests, [{ from: T('10:00:00'), to: T('10:06:00') }]);
+  // the subagents of the option replace those of the events
+  assert.equal(timeKinds(eventsWithSubagents(log), { start: T('10:00:00'), end: T('10:08:00'), subagents: [] }).subagentTestMs, 0);
+});
+
+test('addKinds carries the test time inside subagents and its intervals', () => {
+  const one = timeKinds(eventsWithSubagents(agentLog([{ command: 'npm test', from: '10:05:00', to: '10:08:00' }])), { start: T('10:00:00'), end: T('10:20:00') });
+  const two = timeKinds(eventsWithSubagents(agentLog([{ command: 'npx playwright test', from: '10:05:00', to: '10:10:00' }])), { start: T('10:00:00'), end: T('10:20:00') });
+  const total = addKinds(one, two);
+  assert.equal(total.subagentTestMs, 3 * MIN);
+  assert.equal(total.subagentE2eMs, 5 * MIN);
+  assert.equal(total.testAndE2eMs, 8 * MIN);
+  assert.equal(total.subagentRuns.length, 2);
+  assert.equal(total.testIntervals.subagentTests.length + total.testIntervals.subagentE2e.length, 2);
+  const empty = addKinds({ time: {} }, one);
+  assert.equal(empty.testAndE2eMs, 3 * MIN);
 });

@@ -45,7 +45,14 @@ Stop and wait for the developer only in these cases:
   the tool rejects the command itself before any test runs, for example the one-file command ends with "no rule to
   make target 'test'". Stop, show the developer the command and that output, and wait instead of running another
   command; do not edit the file. A run that loads the tests and fails is a failing test, not this stop
-  (`openspec/protocols/testing.md` §8).
+  (`openspec/protocols/testing.md` §8). The quick-check command is a command of the file too: when the shell
+  rejects it before any file is checked, it is this stop, handled the same way.
+- **Failing check**: the quick check of `openspec/test-commands.md` still fails after the second fix attempt
+  (`## Tests` of `.claude/agents/task-implementer.md`, `openspec/protocols/subagents.md` §7). Show the developer the command and the error, as for a failing test.
+- **Run cut at the time limit**: a subagent did not start a test command or the quick check written as longer than
+  10 minutes, or its run reached the 10-minute limit. Show the developer the command and the end of the run's log,
+  and suggest writing the command's duration in `openspec/test-commands.md` or a narrower command; do not start the
+  command in the background yourself.
 - **Consent**: before an action outside the project (§5) or before weakening a test (§6).
 - **Outside the plan**: a situation that the plan and the kit's rules do not cover and that needs a decision —
   for example a library version that the design relies on has been withdrawn from the package registry. Do not
@@ -60,8 +67,8 @@ which test level to use (the verification plan says it).
 
 **Independent work first.** When a stop concerns a single test or the environment, first finish the tasks that
 do not depend on it, then stop. Example: a test of task group 3 still fails after two attempts and group 4 does
-not depend on it: finish group 4, then show the failing test. The same holds for a test command that does not work
-(`openspec/protocols/subagents.md` §7). A failed start check stops before the first task.
+not depend on it: finish group 4, then show the failing test. The same holds for a test command that does not work, a
+failing check and a run cut at the time limit (`openspec/protocols/subagents.md` §7). A failed start check stops before the first task.
 A requirement gap stops at once: ask before you start any other task.
 
 **Options are suggested, not carried out.** In a stop you may suggest options — for example port 5432 is taken
@@ -234,7 +241,8 @@ developer archives it.
 
 On a change stamped 0.7.0 or later, unless `openspec/test-commands.md` holds `none`, the ready message also proposes
 the test commands you used that the file lacks (a missing file, section or line); write them only after the
-developer confirms (`openspec/protocols/testing.md` §8).
+developer confirms (`openspec/protocols/testing.md` §8). It never proposes a `Quick check` item
+(`openspec/protocols/testing.md` §8).
 
 ## 10. The project tool list
 

@@ -25,17 +25,17 @@ function profile(args, env = {}) {
 
 let toolN = 0;
 /** One model call with one tool call at `at`, and its result `ms` later. */
-function tool(log, at, name, input, { ms = 1000, text = 'ok', usage } = {}) {
+function tool(log, at, name, input, { ms = 1000, text = 'ok', usage, isError = false } = {}) {
   toolN += 1;
   const id = `t${toolN}`;
-  return log.model(at, { tools: [{ id, name, input }], usage }).result(toMs(at) + ms, id, { text });
+  return log.model(at, { tools: [{ id, name, input }], usage }).result(toMs(at) + ms, id, { text, isError });
 }
 const edit = (log, at, path) => tool(log, at, 'Edit', { file_path: `${ROOT}/${path}`, old_string: 'a', new_string: 'b' });
 const bash = (log, at, command, opts) => tool(log, at, 'Bash', { command }, opts);
 
 /** A session that works on `change` from 10:00 to 11:00 (human at 09:59, edits at 10:00 and 11:00). */
-function changeSession(id, change = 'add-export', { project = 'project-a' } = {}) {
-  const log = sessionLog({ id, project }).human('09:59', 'please add the export');
+function changeSession(id, change = 'add-export', { project = 'project-a', cwd = null } = {}) {
+  const log = sessionLog({ id, project, cwd }).human('09:59', 'please add the export');
   edit(log, '10:00', `openspec/changes/${change}/proposal.md`);
   bash(log, '10:30', 'npm test', { ms: 2 * MIN });
   edit(log, '11:00', `openspec/changes/${change}/tasks.md`);
@@ -245,7 +245,7 @@ test('with --break-after 60 a 45-minute pause is waiting and the report says the
 });
 
 // @scenario profiler/session-report :: Output folder
-test('--out creates the folder and writes report.md and profile.json with format 1 and the change', () => {
+test('--out creates the folder and writes report.md and profile.json with format 2 and the change', () => {
   const logs = tmp();
   changeSession('sess-out').write(logs);
   const out = join(tmp(), 'a', 'b', 'out');
@@ -253,7 +253,7 @@ test('--out creates the folder and writes report.md and profile.json with format
   assert.equal(r.status, 0, r.stderr);
   assert.ok(existsSync(join(out, 'report.md')));
   const json = readJson(out);
-  assert.equal(json.format, 1);
+  assert.equal(json.format, 2);
   assert.equal(json.change, 'add-export');
   assert.equal(json.elapsedMs, 60 * MIN);
   assert.equal(readFileSync(join(out, 'report.md'), 'utf8'), r.stdout);
@@ -281,9 +281,10 @@ test('--out overwrites the report.md of an earlier run', () => {
 });
 
 // @scenario profiler/session-report :: Kit version not found
-test('the kit version is null when no .openspec.yaml of the change is read', () => {
+test('the kit version is null when no .openspec.yaml of the change is read and the working folder has none', () => {
   const logs = tmp();
-  changeSession('sess-nokit').write(logs);
+  const project = tmp('profiler-project-'); // an empty project folder: no .openspec.yaml on disk
+  changeSession('sess-nokit', 'add-export', { cwd: project }).write(logs);
   const out = tmp();
   const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
   assert.equal(r.status, 0, r.stderr);
@@ -296,6 +297,296 @@ test('the kit version is null when no .openspec.yaml of the change is read', () 
   const out2 = tmp();
   assert.equal(profile(['report', '--change', 'add-export', '--logs', withKit, '--out', out2]).status, 0);
   assert.equal(readJson(out2).kitVersion, '0.11.0');
+});
+
+// --- The part of a session that belongs to the change ---------------------------------------------------------
+
+/** Runs the report of `change` on `logs` with --out and returns the parsed profile.json. */
+function reportJson(logs, change = 'add-export') {
+  const out = tmp();
+  const r = profile(['report', '--change', change, '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  return readJson(out);
+}
+const kindsSum = (json) => Object.values(json.time).reduce((a, b) => a + b, 0);
+
+// @scenario profiler/session-report :: A session with two changes
+test('a session with two changes counts the change from its first call to the switch to the other', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-two' }).human('08:59', 'go');
+  edit(log, '09:00', 'openspec/changes/other/proposal.md');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  bash(log, '10:30', 'npm test', { ms: 2 * MIN });
+  edit(log, '11:30', 'openspec/changes/add-export/tasks.md');
+  edit(log, '12:00', 'openspec/changes/other/design.md');
+  bash(log, '12:30', 'npm test', { ms: 2 * MIN });
+  edit(log, '13:00', 'openspec/changes/other/tasks.md');
+  log.write(logs);
+  const json = reportJson(logs);
+  assert.equal(json.elapsedMs, 120 * MIN);
+  assert.equal(json.sessions[0].elapsedMs, 120 * MIN);
+  assert.equal(kindsSum(json), 120 * MIN);
+  assert.deepEqual(json.sessions[0].otherChanges, []);
+  assert.equal(json.tests.test.count, 1); // the run of 12:30 belongs to the other change
+});
+
+// @scenario profiler/session-report :: Another change inside the part
+test('another change inside the part is left out and named with its minutes', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-inside' }).human('09:59', 'go');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  bash(log, '10:10', 'npm test', { ms: 2 * MIN });
+  edit(log, '10:30', 'openspec/changes/other/proposal.md');
+  bash(log, '10:40', 'npm test', { ms: 2 * MIN });
+  tool(log, '10:45', 'Agent', { subagent_type: 'general-purpose', prompt: 'x' }, { ms: 5 * MIN });
+  log.subagent({ id: 'a-other', toolUseId: `t${toolN}` }).human('10:45:01', 'task').model('10:46', { usage: { output: 70 } });
+  edit(log, '11:00', 'openspec/changes/add-export/tasks.md');
+  edit(log, '11:10', 'src/a.js');
+  log.write(logs);
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const json = readJson(out);
+  assert.equal(json.elapsedMs, 30 * MIN);
+  assert.equal(json.sessions[0].elapsedMs, 30 * MIN);
+  assert.equal(kindsSum(json), 30 * MIN);
+  assert.deepEqual(json.sessions[0].otherChanges, [{ name: 'other', ms: 30 * MIN }]);
+  const row = r.stdout.split('\n').find((line) => line.startsWith('| sess-inside |'));
+  assert.ok(row && row.includes('other (30.0 min)'), row);
+  assert.equal(json.sessions[0].subagents, 0);
+  assert.equal(json.subagents.length, 0);
+  assert.equal(json.tests.test.count, 1);
+
+});
+
+// @scenario profiler/session-report :: Two changes share a session
+test('two changes that share a session never count the same moment', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-share' }).human('09:59', 'go');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  edit(log, '10:30', 'openspec/changes/add-import/proposal.md');
+  edit(log, '11:00', 'openspec/changes/add-export/tasks.md');
+  edit(log, '11:30', 'openspec/changes/add-import/tasks.md');
+  log.write(logs);
+  const exp = reportJson(logs, 'add-export');
+  const imp = reportJson(logs, 'add-import');
+  assert.equal(exp.elapsedMs, 60 * MIN);
+  assert.equal(imp.elapsedMs, 30 * MIN);
+  assert.ok(exp.elapsedMs + imp.elapsedMs <= 90 * MIN);
+  assert.deepEqual(exp.sessions[0].otherChanges.map((o) => o.name), ['add-import']);
+  assert.deepEqual(imp.sessions[0].otherChanges.map((o) => o.name), ['add-export']);
+});
+
+// --- Test time by stage --------------------------------------------------------------------------------------
+
+/**
+ * The logs of a change with questions from 09:00, specs from 09:30, tasks from 09:45 and an apply stage of 120
+ * minutes (10:00 to 12:00): the main session runs `npm test` for 12 minutes, and a subagent inside an `Agent` call
+ * runs `node --test tests/a.test.mjs` for 6 minutes.
+ */
+function stageLogs() {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-stages' }).human('08:59', 'go');
+  edit(log, '09:00', 'openspec/changes/add-export/proposal.md');
+  tool(log, '09:30', 'Write', { file_path: `${ROOT}/openspec/changes/add-export/specs/export/spec.md`, content: 'x' });
+  tool(log, '09:45', 'Write', { file_path: `${ROOT}/openspec/changes/add-export/tasks.md`, content: '- [ ] 1.1 x' });
+  edit(log, '10:00', 'src/export.js');
+  bash(log, '10:10', 'npm test', { ms: 12 * MIN });
+  tool(log, '10:30', 'Agent', { subagent_type: 'task-implementer', description: 'Group 1', prompt: 'x' }, { ms: 20 * MIN });
+  const agent = log.subagent({ id: 'a-stage', type: 'task-implementer', description: 'Group 1', toolUseId: `t${toolN}` });
+  agent.human('10:30:01', 'task');
+  bash(agent, '10:35', 'node --test tests/a.test.mjs', { ms: 6 * MIN });
+  tool(log, '12:00', 'Edit', { file_path: `${ROOT}/openspec/changes/add-export/tasks.md`, old_string: '- [ ] 1.1', new_string: '- [x] 1.1' });
+  log.write(logs);
+  return logs;
+}
+
+/** The cells of the Markdown table row that starts with `first`, or null. */
+function rowOf(markdown, section, first) {
+  const part = markdown.split(`## ${section}\n`)[1]?.split('\n## ')[0] ?? '';
+  const line = part.split('\n').find((l) => l.startsWith(`| ${first} |`));
+  return line ? line.slice(1, -1).split(' | ').map((c) => c.trim()) : null;
+}
+
+// @scenario profiler/session-report :: Test time of the apply stage
+test('the apply row of the test time by stage counts the main and the subagent run', () => {
+  const logs = stageLogs();
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const json = readJson(out);
+  const apply = json.testStages.find((s) => s.stage === 'apply');
+  assert.deepEqual(apply, { stage: 'apply', ms: 120 * MIN, testRuns: 2, e2eRuns: 0, testAndE2eMs: 18 * MIN });
+  assert.deepEqual(rowOf(r.stdout, 'Test time by stage', 'apply'), ['apply', '2', '0', '18.0 min', '15 %']);
+
+  // the lines beside the kinds of time: 12 min in the kinds, 6 min inside the subagent, 18 of 180 min in all
+  assert.equal(json.time.tests, 12 * MIN);
+  assert.deepEqual(json.testTime, { subagentTestMs: 6 * MIN, subagentE2eMs: 0, testAndE2eMs: 18 * MIN });
+  assert.match(r.stdout, /^- Tests inside subagents: 6\.0 min$/m);
+  assert.match(r.stdout, /^- E2E inside subagents: 0\.0 min$/m);
+  assert.match(r.stdout, /^- Test and E2E time in all: 18\.0 min, 10 % of the elapsed time$/m);
+
+  // the "Test runs" section: the main run is the full suite, the subagent run one file
+  assert.equal(json.testRuns.test.scopes['full suite'].count, 1);
+  assert.equal(json.testRuns.test.scopes['one file'].count, 1);
+  assert.equal(json.testRuns.test.scopes['one file'].ms, 6 * MIN);
+  assert.deepEqual(rowOf(r.stdout, 'Test runs', 'one file'), ['one file', '1', '6.0 min', '0', '0.0 min']);
+});
+
+// @scenario profiler/session-report :: A stage without runs
+test('a stage without runs shows no runs and no minutes', () => {
+  const logs = stageLogs();
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const specs = readJson(out).testStages.find((s) => s.stage === 'specs');
+  assert.deepEqual(specs, { stage: 'specs', ms: 15 * MIN, testRuns: 0, e2eRuns: 0, testAndE2eMs: 0 });
+  assert.deepEqual(rowOf(r.stdout, 'Test time by stage', 'specs'), ['specs', '0', '0', '0.0 min', '0 %']);
+});
+
+// @scenario profiler/session-report :: Test run inside a subagent
+test('a report counts a 3-minute test run inside a subagent as one test run of 3 minutes', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-sub-run' }).human('09:59', 'go');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  tool(log, '10:05', 'Agent', { subagent_type: 'task-implementer', description: 'Group 1', prompt: 'x' }, { ms: 10 * MIN });
+  const agent = log.subagent({ id: 'a-run', type: 'task-implementer', description: 'Group 1', toolUseId: `t${toolN}` });
+  agent.human('10:05:01', 'task');
+  bash(agent, '10:06', 'npm test', { ms: 3 * MIN });
+  edit(log, '10:30', 'openspec/changes/add-export/tasks.md');
+  log.write(logs);
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const json = readJson(out);
+  assert.deepEqual([json.tests.test.count, json.tests.test.ms], [1, 3 * MIN]);
+  assert.deepEqual([json.tests.e2e.count, json.tests.e2e.ms], [0, 0]);
+  assert.deepEqual(rowOf(r.stdout, 'Test and E2E runs', 'test runs'), ['test runs', '1', '3.0 min']);
+  assert.deepEqual(rowOf(r.stdout, 'Test runs', 'full suite'), ['full suite', '1', '3.0 min', '0', '0.0 min']);
+});
+
+test('the rows of the "Test runs" section and json.testRuns hold the failed, rerun, narrowed and red counts', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-reruns' }).human('09:59', 'go');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  const fail = { isError: true, text: '1 failing', ms: MIN };
+  const pass = { ms: MIN };
+  bash(log, '10:01', 'npm test', fail); // failed, not red (the write before is no test file)
+  edit(log, '10:02', 'src/a.mjs');
+  bash(log, '10:03', 'npm test', fail); // failed, a rerun after a failure, same scope
+  edit(log, '10:04', 'src/b.mjs');
+  bash(log, '10:05', 'node --test tests/a.test.mjs', fail); // failed, a rerun after a failure, narrowed
+  bash(log, '10:06', 'node --test tests/a.test.mjs', pass); // a rerun without a write
+  bash(log, '10:07', 'node --test tests/a.test.mjs', pass); // a rerun without a write
+  bash(log, '10:08', 'node --test tests/a.test.mjs', fail); // a rerun without a write, failed
+  // a subagent: one E2E run that fails after a write to a test file only, so it is red
+  tool(log, '10:10', 'Agent', { subagent_type: 'task-implementer', description: 'Group 1', prompt: 'x' }, { ms: 10 * MIN });
+  const agent = log.subagent({ id: 'a-e2e', type: 'task-implementer', description: 'Group 1', toolUseId: `t${toolN}` });
+  agent.human('10:10:01', 'task');
+  edit(agent, '10:11', 'e2e/export.spec.ts');
+  bash(agent, '10:12', 'node openspec/tooling/bin/e2e-run.mjs --change add-export', fail);
+  edit(log, '10:30', 'openspec/changes/add-export/tasks.md');
+  log.write(logs);
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const json = readJson(out);
+  const numbers = (k) => [k.failed, k.rerunsWithoutWrite, k.rerunsAfterFailure, k.narrowed, k.red];
+  assert.deepEqual(numbers(json.testRuns.test), [4, 3, 2, 1, 0]);
+  assert.deepEqual(numbers(json.testRuns.e2e), [1, 0, 0, 0, 1]);
+  const cells = (first) => rowOf(r.stdout, 'Test runs', first)?.slice(0, 3);
+  assert.deepEqual(cells('failed runs'), ['failed runs', '4', '1']);
+  assert.deepEqual(cells('reruns without a write'), ['reruns without a write', '3', '0']);
+  assert.deepEqual(cells('reruns after a failure'), ['reruns after a failure', '2', '0']);
+  assert.deepEqual(cells('of these narrowed'), ['of these narrowed', '1', '0']);
+  assert.deepEqual(cells('red runs'), ['red runs', '0', '1']);
+  assert.deepEqual(rowOf(r.stdout, 'Test runs', 'full suite'), ['full suite', '2', '2.0 min', '1', '1.0 min']);
+  assert.deepEqual(rowOf(r.stdout, 'Test runs', 'one file'), ['one file', '4', '4.0 min', '0', '0.0 min']);
+});
+
+// --- Hook blocks ------------------------------------------------------------------------------------------------
+
+/** A session of the change with one `Bash` call whose error result has the text `hookText`. */
+function hookResultLogs(id, hookText) {
+  const logs = tmp();
+  const log = sessionLog({ id }).human('09:59', 'go');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  bash(log, '10:10', 'git status', { isError: true, text: hookText });
+  edit(log, '10:30', 'openspec/changes/add-export/tasks.md');
+  log.write(logs);
+  return logs;
+}
+
+// @scenario profiler/session-report :: A block seen in a tool result
+test('a hook error in a tool result counts as a block and is listed with the first line of its message', () => {
+  const logs = hookResultLogs('sess-hookres', 'PreToolUse:Bash hook error: [node "h/test-run-guard.mjs"]: sdd-kit test-run-guard: no duration\nWrite the duration first');
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const jsonText = readFileSync(join(out, 'profile.json'), 'utf8');
+  const json = JSON.parse(jsonText);
+  assert.equal(json.hooks.find((h) => h.name === 'PreToolUse:Bash')?.blocked, 1);
+  assert.deepEqual(json.hookBlocks, [{ hookName: 'PreToolUse:Bash', message: 'sdd-kit test-run-guard: no duration', count: 1 }]);
+  assert.deepEqual(rowOf(r.stdout, 'Hook blocks', 'PreToolUse:Bash'), ['PreToolUse:Bash', 'sdd-kit test-run-guard: no duration', '1']);
+  for (const text of [r.stdout, readFileSync(join(out, 'report.md'), 'utf8'), jsonText]) {
+    assert.ok(!text.includes('Write the duration first'));
+  }
+});
+
+// @scenario profiler/session-report :: Hook block message masked and cut
+test('a hook block message is masked and cut to 120 characters in both outputs', () => {
+  const message = 'SDD_HUB_TOKEN=t0k3n ' + 'y'.repeat(280);
+  assert.equal(message.length, 300);
+  const logs = hookResultLogs('sess-hookmask', `PreToolUse:Bash hook error: [node g.mjs]: ${message}`);
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const expected = 'SDD_HUB_TOKEN=*** ' + 'y'.repeat(102) + '…';
+  const jsonText = readFileSync(join(out, 'profile.json'), 'utf8');
+  assert.equal(JSON.parse(jsonText).hookBlocks[0].message, expected);
+  for (const text of [r.stdout, readFileSync(join(out, 'report.md'), 'utf8'), jsonText]) {
+    assert.ok(text.includes(expected));
+    assert.ok(!text.includes('t0k3n'));
+    assert.ok(!text.includes('y'.repeat(103)));
+  }
+});
+
+// --- Kit version from the change folder -------------------------------------------------------------------------
+
+/** A project folder holding `.openspec.yaml` with `x-sdd-kit: version` at `rel` (under openspec/changes/). */
+function projectWith(rel, version) {
+  const project = tmp('profiler-project-');
+  const dir = join(project, 'openspec', 'changes', rel);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '.openspec.yaml'), `schema: lean\ncreated: 2026-12-01\nx-sdd-kit: ${version}\n`);
+  return project;
+}
+
+// @scenario profiler/session-report :: Kit version from the active folder
+test('the kit version is read from the active change folder under the sessions\' working folder', () => {
+  const logs = tmp();
+  changeSession('sess-disk', 'add-export', { cwd: projectWith('add-export', '0.12.0') }).write(logs);
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readJson(out).kitVersion, '0.12.0');
+  assert.match(r.stdout, /^- Kit version: 0\.12\.0$/m);
+});
+
+// @scenario profiler/session-report :: Kit version from the archived folder
+test('the kit version is read from the archived change folder when there is no active one', () => {
+  const logs = tmp();
+  changeSession('sess-archived', 'add-export', { cwd: projectWith('archive/2026-12-01-add-export', '0.11.0') }).write(logs);
+  assert.equal(reportJson(logs).kitVersion, '0.11.0');
+});
+
+// @scenario profiler/session-report :: The log wins
+test('a kit version read in a session log wins over the file on disk', () => {
+  const logs = tmp();
+  const log = changeSession('sess-both', 'add-export', { cwd: projectWith('add-export', '0.12.0') });
+  tool(log, '10:10', 'Read', { file_path: `${ROOT}/openspec/changes/add-export/.openspec.yaml` }, { text: 'schema: clarify\nx-sdd-kit: 0.11.0\n' });
+  log.write(logs);
+  assert.equal(reportJson(logs).kitVersion, '0.11.0');
 });
 
 // @scenario profiler/session-report :: Prompt text left out

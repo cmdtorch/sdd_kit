@@ -1,0 +1,23 @@
+# Test review — profiler-accuracy
+
+Verdict: READY
+
+Input: `node openspec/tooling/bin/review-input.mjs --change profiler-accuracy` (73 scenarios, every one with at least
+one marked test). All 181 tests of `tests/profiler-*.test.mjs` pass; none is skipped, `todo` or `only`. Every THEN /
+AND of the new and changed scenarios is asserted with exact values (minutes in ms, counts, deep-equal table rows,
+exit codes with stderr text). The findings below are small gaps between the asserted library value and the rendered
+report; none leaves a scenario untested.
+
+| ID | Severity | Test | Scenario | Finding | Break it would miss | Suggested fix |
+|---|---|---|---|---|---|---|
+| T1 | minor | tests/profiler-testruns.test.mjs:135-244 | Rerun without a write; Narrowed / Widened rerun after a failure; Logs are apart; A failed background run; A red run; A failure after a code write is not red; A passing run is not red | The counts are asserted on `testRunStats()` only. No test reads the "Test runs" count table of the report (`render.mjs` rows `reruns without a write`, `reruns after a failure`, `of these narrowed`, `red runs`) or `json.testRuns.test.red` / `rerunsAfterFailure` of a real report run. | If `render.mjs` put `tr.test.failed` in the `red runs` row, or swapped the `narrowed` and `rerunsAfterFailure` cells, every test still passes. | In the `stageLogs()` integration test (or one new report test with a failing `npm test`, an edit and a one-file run), assert the rows of `rowOf(r.stdout, 'Test runs', 'reruns after a failure')`, `'of these narrowed'` and `'red runs'`, and the matching `json.testRuns.test` fields. |
+| T2 | minor | tests/profiler-timeline.test.mjs:622 | Subagent test time on its own line | The "15 %" of the THEN is computed by the test itself (`Math.round(testAndE2eMs / elapsed * 100)`), not read from the profiler's output. The rendered percent is only checked once, with another value (10 %), in `profiler-report.test.mjs:427`. | A percent computed from a wrong base (for example the active time instead of the elapsed time) passes this test; it is caught only when that base differs in the report test's logs. | Render the result (`toResult` + the Markdown renderer) for this case, or assert the line `Test and E2E time in all: 3.0 min, 15 % of the elapsed time`. |
+| T3 | minor | tests/profiler-timeline.test.mjs:627 | Parallel subagents counted once | The AND "the test and E2E runs count 2 test runs of 6.0 min in all" is asserted on the internal `kinds.subagentRuns`, not on the report's run count (`tests.test.count` / `ms`). | If the report's run counting deduplicated two runs with the same command and times (one per subagent), the report would show 1 run of 3.0 min and the test still passes. | Also assert `testRuns(events).test` (waste.mjs) or `testRunStats(...)`: count 2, ms 6 min. |
+| T4 | minor | tests/profiler-change.test.mjs:379 | A Playwright run starts no stage | The AND "the Playwright run counts as an E2E run of the apply stage" is shown by `classifyCommand(...) === 'e2e'` plus `stageAt(list, 13:00) === 'apply'`, not by the per-stage run count. | If the per-stage summary (`testStages`) counted Playwright runs as test runs or put them in no stage, the test still passes. | Assert the apply row of the test time by stage (`e2eRuns: 1, testRuns: 0`), for example in an integration run. |
+| T5 | minor | tests/profiler-report.test.mjs:313 | A session with two changes | The THEN says "from 10:00 to 12:00"; only the 120 min length is asserted, not the start and end of the span. | A span of the same length at another place is not caught by this assertion alone (the run count of 1 limits it, but does not pin it). | Assert `json.sessions[0].start` / `end` (10:00 and 12:00). |
+| T6 | minor | tests/profiler-change.test.mjs:276 | Kit version | Planned as integration ("the JSON result holds..."); the marked test calls `kitVersion()` only. The JSON check exists, but under the marker of "Kit version not found" (`profiler-report.test.mjs:293-299`). | None today; the marker points the reader at a test that does not read the JSON result. | Move or add the `Kit version` marker above the second half of the report test, or split that half into its own test. |
+| T7 | minor | tests/profiler-compare.test.mjs:278-279 | Format 1 against format 2 | The versions are checked with `/\b1\b/` and `/\b2\b/` on the note line, which match any lone digit in the line. | A note that names wrong versions but holds a "1" and a "2" elsewhere still passes. | Match the exact wording, for example `/format versions? 1 and 2/` or the full note line. |
+
+## Human decision
+
+<!-- Filled by the human when the verdict stays NOT-READY: which findings are accepted, why, by whom. -->

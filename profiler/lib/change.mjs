@@ -7,9 +7,16 @@
 //                                     whitespace or the end) or `--change[ =]["']?<name>` (followed by a quote,
 //                                     whitespace or the end)
 //   touchesChange(events, name)       true when a tool call of the main session names the change
-//   countedPart(events, name)         { start, end } from the first to the last tool call that names the change,
-//                                     or null
-//   otherChanges(events, part, name)  sorted names of the other changes named by tool calls inside the part
+//   namedChanges(call, name)          the set of changes one tool call names, read for the profiled change `name`
+//   changeSpans(events, name)         [{ start, end, endsAtCall }] the spans of a session in which the change is the
+//                                     current change (the rule below), sorted
+//   countedPart(events, name)         { start, end } from the start of the first to the end of the last span, or
+//                                     null
+//   inSpans(spans, t)                 true when a moment belongs to a span: from its start, up to its end without
+//                                     the end itself (the switch belongs to the next change), the end included for
+//                                     a span that ends at a call naming the change
+//   otherChanges(events, name)        [{ name, ms }] the other changes current between the start of the first and
+//                                     the end of the last span, with their time there, sorted by name
 //   kitVersion(session, name)         the `x-sdd-kit` value from the result of a tool call that reads the change's
 //                                     `.openspec.yaml`, or null; `session` is { records } or a records array
 //   stageEvents(events, name)         [{ stage, time, weak }] the stage signs in the tool calls of a session and
@@ -23,8 +30,14 @@
 // one word of its `args` is the change name. The text a tool writes into a file (`content`, `old_string`,
 // `new_string`, `edits`, `new_source`) is not matched: only paths, commands, arguments and prompts are
 // (design.md "Commands and written text").
+//
+// The current change (spec "The current change"): the main-session tool calls are walked in time order; a call that
+// names exactly one change makes it current, a call that names none or several keeps the current one. A mention of
+// another change's archived folder names nothing; the profiled change's own archived folder names it. A span of the
+// change ends where another change becomes current; its last span in a session ends at its last call that names it.
+// Subagent calls never switch the change.
 
-import { classifyCommand } from './timeline.mjs';
+import { runCommands } from './timeline.mjs';
 
 /** The stages in their fixed order; `start` is the time before the first. */
 export const STAGES = ['start', 'questions', 'specs', 'tasks', 'apply', 'e2e', 'verify', 'archive'];
@@ -83,35 +96,86 @@ export function touchesChange(events, name) {
   return events.toolCalls.some((call) => callNamesChange(call, name));
 }
 
-/** The part of a session from the first to the last tool call that names the change, or null. */
-export function countedPart(events, name) {
-  let start = null;
-  let end = null;
-  for (const call of events.toolCalls) {
-    if (!callNamesChange(call, name)) continue;
-    if (start === null || call.start < start) start = call.start;
-    if (end === null || call.start > end) end = call.start;
-  }
-  return start === null ? null : { start, end };
-}
-
-/** The change names in a text. */
+/** The change names in a text: [{ name, archived }]. */
 function namesIn(text) {
   const names = [];
-  for (const m of text.matchAll(ANY_CHANGE)) names.push(m[1] ?? m[2] ?? m[3]);
+  for (const m of text.matchAll(ANY_CHANGE)) names.push({ name: m[1] ?? m[2] ?? m[3], archived: m[1] !== undefined });
   return names;
 }
 
-/** The sorted names of the other changes named by tool calls inside the part. */
-export function otherChanges(events, part, name) {
-  if (!part) return [];
+/**
+ * The changes one tool call names, read for the profiled change: another change's archived folder names nothing,
+ * the profiled change's own archived folder and a Skill call whose arguments hold its name name it.
+ * @returns {Set<string>}
+ */
+export function namedChanges(call, name) {
   const names = new Set();
-  for (const call of events.toolCalls) {
-    if (call.start < part.start || call.start > part.end) continue;
-    for (const s of matchedStrings(call.input)) for (const n of namesIn(s)) names.add(n);
+  for (const s of matchedStrings(call.input)) {
+    for (const n of namesIn(s)) if (!n.archived || n.name === name) names.add(n.name);
   }
-  names.delete(name);
-  return [...names].sort();
+  if (skillWords(call).includes(name)) names.add(name);
+  return names;
+}
+
+/** The periods of the current change of a session: [{ name, start, end, lastNamed }], `end` the next switch or
+ * Infinity, `lastNamed` the time of its last call that names it inside the period. */
+function currentPeriods(events, name) {
+  const calls = [...events.toolCalls].sort((a, b) => a.start - b.start);
+  const periods = [];
+  let current = null;
+  for (const call of calls) {
+    const names = namedChanges(call, name);
+    if (names.size !== 1) continue;
+    const [named] = names;
+    if (current && current.name === named) {
+      current.lastNamed = call.start;
+      continue;
+    }
+    if (current) current.end = call.start;
+    current = { name: named, start: call.start, end: Infinity, lastNamed: call.start };
+    periods.push(current);
+  }
+  return periods;
+}
+
+/**
+ * The spans of a session in which the change is the current change, sorted. A span ends at the switch to another
+ * change (`endsAtCall: false`); the last span of the session, with no other change after it, ends at its last call
+ * that names the change (`endsAtCall: true`).
+ * @returns {Array<{ start: number, end: number, endsAtCall: boolean }>}
+ */
+export function changeSpans(events, name) {
+  const own = currentPeriods(events, name).filter((p) => p.name === name);
+  return own.map((p) => (p.end === Infinity ? { start: p.start, end: p.lastNamed, endsAtCall: true } : { start: p.start, end: p.end, endsAtCall: false }));
+}
+
+/** From the start of the first to the end of the last span of the change, or null. */
+export function countedPart(events, name) {
+  const spans = changeSpans(events, name);
+  return spans.length ? { start: spans[0].start, end: spans[spans.length - 1].end } : null;
+}
+
+/** True when a moment belongs to one of the spans (the end of a span excluded, but for one that ends at a call). */
+export function inSpans(spans, t) {
+  if (t === null || t === undefined || !Number.isFinite(t)) return false;
+  return spans.some((s) => t >= s.start && (t < s.end || (t === s.end && s.endsAtCall)));
+}
+
+/** The other changes current between the start of the first and the end of the last span, with their time. */
+export function otherChanges(events, name) {
+  const periods = currentPeriods(events, name);
+  const own = periods.filter((p) => p.name === name);
+  if (!own.length) return [];
+  const spans = changeSpans(events, name);
+  const from = spans[0].start;
+  const to = spans[spans.length - 1].end;
+  const ms = new Map();
+  for (const p of periods) {
+    if (p.name === name) continue;
+    const time = Math.min(p.end, to) - Math.max(p.start, from);
+    if (time > 0) ms.set(p.name, (ms.get(p.name) ?? 0) + time);
+  }
+  return [...ms].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([n, t]) => ({ name: n, ms: t }));
 }
 
 function resultText(block, record) {
@@ -175,7 +239,8 @@ function signsOf(call, name, folder, archived) {
     }
   }
   const command = call.name === 'Bash' && typeof input.command === 'string' ? input.command : '';
-  if (classifyCommand(command) === 'e2e') signs.push({ stage: 'e2e' });
+  // only the kit's E2E runner starts the E2E stage; a Playwright run or an e2e task is an E2E run of its stage
+  if (runCommands(command).some((r) => r.runner === 'e2e-run.mjs')) signs.push({ stage: 'e2e' });
   if (/\bopenspec(?:\.mjs)?\s+archive\b/.test(command)) signs.push({ stage: 'archive', weak: true });
   if (call.name === 'Skill' && typeof input.skill === 'string') {
     if (input.skill.includes('openspec-verify-change')) signs.push({ stage: 'verify' });
