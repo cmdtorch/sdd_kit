@@ -21,6 +21,7 @@ const KIND_NAMES = {
   tools: 'tools',
   apiRetries: 'API retries',
   model: 'model',
+  background: 'background work',
   waiting: 'waiting for a human',
   breaks: 'breaks',
   other: 'other',
@@ -83,7 +84,9 @@ export function compareRows(base, next) {
   const add = (metric, unit, of) => rows.push({ metric, unit, base: of(base), next: of(next) });
 
   add('elapsed time', 'ms', (r) => value(r.elapsedMs));
-  for (const k of KINDS) add(`time: ${KIND_NAMES[k] ?? k}`, 'ms', (r) => value(r.time?.[k]));
+  // a kind added after a result was written (`background`) is 0 in that result
+  const kindMs = (r, k) => value(r.time?.[k]) ?? (k === 'background' && r.time && typeof r.time === 'object' ? 0 : null);
+  for (const k of KINDS) add(`time: ${KIND_NAMES[k] ?? k}`, 'ms', (r) => kindMs(r, k));
   const stagesOf = (r) => (Array.isArray(r.stages) ? r.stages.map((s) => s?.stage) : []);
   const present = new Set([...stagesOf(base), ...stagesOf(next)]);
   const ordered = [...STAGES.filter((s) => present.has(s)), ...[...present].filter((s) => s && !STAGES.includes(s))];

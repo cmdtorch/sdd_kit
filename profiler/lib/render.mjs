@@ -26,6 +26,7 @@ const KIND_NAMES = {
   tools: 'tools',
   apiRetries: 'API retries',
   model: 'model',
+  background: 'background work',
   waiting: 'waiting for a human',
   breaks: 'breaks',
   other: 'other',
@@ -67,7 +68,7 @@ const tokenSum = (t) => t.input + t.cacheRead + t.cacheWrite + t.output;
 
 /**
  * The JSON result.
- * @param {{ change: string|null, kitVersion: string|null, breakAfterMs: number,
+ * @param {{ change: string|null, kitVersion: string|null, breakAfterMs: number, testCommands?: string[],
  *   sessions: Array<{ id: string, start: number|null, end: number|null, elapsedMs: number, otherChanges: string[],
  *     subagents: number, tokens: object }>,
  *   elapsedMs: number, time: Record<string, number>, stages: Array<{ stage: string, ms: number, tokens: object }>,
@@ -111,6 +112,7 @@ export function toResult(raw) {
     thresholds: {
       breakAfterMs: raw.breakAfterMs,
       breakAfterMinutes: raw.breakAfterMs / 60000,
+      testCommands: (raw.testCommands ?? []).map(text),
       smallTaskOutput: THRESHOLDS.smallTaskOutput,
       smallTaskContext: THRESHOLDS.smallTaskContext,
       slowCallMs: THRESHOLDS.slowCallMs,
@@ -195,6 +197,8 @@ export function toMarkdown(result) {
   add(`- Sessions: ${r.sessions.length}`);
   add(`- Elapsed time: ${minutes(elapsed)} (the sum of the counted parts of the sessions)`);
   add(`- Break threshold: ${num(breakMin)} min (a pause of up to ${num(breakMin)} min is waiting for a human, a longer one is a break)`);
+  const own = r.thresholds.testCommands ?? [];
+  if (own.length) add(`- Test commands (--test-command): ${own.map((c) => `\`${c}\``).join(', ')}`);
   add(`- Subagents: ${r.subagents.length}`);
   add(`- Total tokens: ${num(tokenSum(r.tokens.total))}`);
   add(`- Unrecognised records: ${num(r.unrecognised.count)} of ${num(r.unrecognised.total)}`);

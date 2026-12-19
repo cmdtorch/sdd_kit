@@ -219,6 +219,109 @@ test('package manager and wrapper runs are test runs', () => {
   for (const command of ['pnpm install', 'yarn add jest']) assert.equal(classifyCommand(command), null, command);
 });
 
+// @scenario profiler/session-report :: Task runner test
+test('a task-runner task named with test is a test run, other tasks are not', () => {
+  for (const command of [
+    'mise run be:test apps/x/tests/a.py',
+    'make test',
+    'npm run test:unit',
+    'just test',
+    'task test',
+    'cd backend && mise run be:test',
+    'make -C backend test',
+    'pnpm run test:e2e-unit',
+    'yarn test:unit',
+    'mise r be:tests',
+  ]) assert.equal(classifyCommand(command), 'test', command);
+  for (const command of ['mise run be:check', 'make build', 'npm run lint', 'just lint', 'task build', 'make latest-image', 'npm run testing']) {
+    assert.equal(classifyCommand(command), null, command);
+  }
+
+  const log = sessionLog()
+    .human('10:00:00')
+    .model('10:00:10', { tools: [{ id: 't1', name: 'Bash', input: { command: 'mise run be:test apps/x/tests/a.py' } }] })
+    .result('10:03:10', 't1')
+    .model('10:03:20', { tools: [{ id: 't2', name: 'Bash', input: { command: 'mise run be:check' } }] })
+    .result('10:03:30', 't2');
+  const kinds = timeKinds(eventsOf(log));
+  assert.equal(kinds.time.tests, 3 * MIN);
+  assert.equal(kinds.time.tools, 10 * S);
+  assert.equal(kinds.testRuns, 1);
+});
+
+test('a test command prefix makes a matching simple command a test run', () => {
+  const options = { testCommands: ['mise run fe:integration'] };
+  assert.equal(classifyCommand('mise run fe:integration integration/a.spec.ts'), null);
+  assert.equal(classifyCommand('mise run fe:integration integration/a.spec.ts', options), 'test');
+  assert.equal(classifyCommand('cd web && CI=1 timeout 600 mise run fe:integration', options), 'test');
+  assert.equal(classifyCommand('mise run fe:integration-other', options), null);
+  assert.equal(classifyCommand('echo mise run fe:integration', options), null);
+  assert.equal(classifyCommand('node openspec/tooling/bin/e2e-run.mjs --change a', options), 'e2e');
+  assert.equal(classifyCommand('mise run fe:integration', { testCommands: [] }), null);
+
+  const log = sessionLog()
+    .human('10:00:00')
+    .model('10:00:10', { tools: [{ id: 't1', name: 'Bash', input: { command: 'mise run fe:integration a.spec.ts' } }] })
+    .result('10:02:10', 't1');
+  assert.equal(timeKinds(eventsOf(log), options).time.tests, 2 * MIN);
+  assert.equal(timeKinds(eventsOf(log)).time.tests, 0);
+});
+
+// @scenario profiler/session-report :: Waiting for background work
+test('a pause from a turn end to a task notification counts as background, not as other', () => {
+  const log = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00')
+    .notification('10:25:00')
+    .model('10:25:30');
+  const kinds = timeKinds(eventsOf(log));
+  assert.equal(kinds.time.background, 25 * MIN);
+  assert.equal(kinds.time.other, 0);
+  assert.equal(kinds.time.waiting, 0);
+  assert.equal(kinds.time.breaks, 0);
+  assert.ok(KINDS.indexOf('model') < KINDS.indexOf('background') && KINDS.indexOf('background') < KINDS.indexOf('waiting'));
+});
+
+test('a human message before the task notification keeps the pause a human pause', () => {
+  const log = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00')
+    .human('10:10:00', 'how is it going?')
+    .model('10:10:30')
+    .notification('10:25:00')
+    .model('10:25:30');
+  const kinds = timeKinds(eventsOf(log));
+  assert.equal(kinds.time.waiting, 10 * MIN);
+  // the notification comes after the turn end of 10:10:30, so that pause is background
+  assert.equal(kinds.time.background, 14 * MIN + 30 * S);
+
+  const long = sessionLog().human('09:59:00').model('10:00:00').human('10:40:00', 'next').notification('10:45:00').model('10:45:30');
+  const longKinds = timeKinds(eventsOf(long));
+  assert.equal(longKinds.time.breaks, 40 * MIN);
+  assert.equal(longKinds.time.background, 0);
+});
+
+test('only the first task notification after a turn end ends a background pause; a later human pause is as before', () => {
+  const log = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00')
+    .notification('10:05:00', 'a')
+    .model(['10:05:10', '10:10:00'])
+    .notification('10:12:00', 'b')
+    .model('10:12:30')
+    .human('10:40:00', 'next')
+    .model('10:40:30');
+  const kinds = timeKinds(eventsOf(log));
+  assert.equal(kinds.time.background, 5 * MIN + 2 * MIN);
+  assert.equal(kinds.time.waiting, 27 * MIN + 30 * S);
+  assert.equal(kinds.time.breaks, 0);
+
+  const two = sessionLog().human('09:59:00').model('10:00:00').notification('10:05:00', 'a').notification('10:09:00', 'b').model('10:09:30');
+  const twoKinds = timeKinds(eventsOf(two));
+  assert.equal(twoKinds.time.background, 5 * MIN);
+  assert.equal(twoKinds.time.other, 4 * MIN);
+});
+
 // @scenario profiler/session-report :: Other command
 test('a git status command counts as tools', () => {
   const log = sessionLog()

@@ -227,6 +227,21 @@ test('interrupt notes, command and task tags and compact summaries are not human
   assert.deepEqual(e.humanMessages.map((m) => m.time), [T('10:00:00')]);
 });
 
+test('task notifications are events of their own, not human messages', () => {
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00', 'start')
+    .model('10:00:05', {})
+    .notification('10:25:00')
+    .model('10:25:30', {})
+    .inserted('10:30:00', '<task-notification><task-id>b</task-id></task-notification>', { meta: false })
+    .inserted('10:31:00', '<system-reminder>x</system-reminder>', { meta: false })
+    .model('10:31:30', {});
+  const e = buildEvents(readSession(log.write(tmp())));
+  assert.deepEqual(e.taskNotifications, [{ time: T('10:25:00') }, { time: T('10:30:00') }]);
+  assert.deepEqual(e.humanMessages.map((m) => m.time), [T('10:00:00')]);
+  assert.ok(!JSON.stringify(e.taskNotifications).includes('task-id'), 'no notification text is kept');
+});
+
 test('readSubagents returns nothing for a session without a subagents folder', () => {
   const dir = tmp();
   const file = sessionLog({ id: 's1' }).human('10:00:00').write(dir);

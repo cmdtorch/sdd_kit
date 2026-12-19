@@ -5,7 +5,7 @@
 //                                                                          (agentType, description, toolUseId)
 // One JSON record per line. Lines that are not valid JSON, and records of a type not listed in KNOWN_TYPES, are
 // counted as unrecognised and skipped, so a new record type of a Claude Code update never fails a run.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -48,19 +48,40 @@ export function defaultLogsDir() {
   return config ? join(config, 'projects') : join(homedir(), '.claude', 'projects');
 }
 
+/** Whether `path` (a link followed) is a folder; false for a broken link. */
+function isDirectory(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `path` (a link followed) is a file; false for a broken link. */
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Every main session file `<logsDir>/<project>/<id>.jsonl`, sorted. Subagent files (one level deeper) and files
- * directly in `logsDir` are not sessions. Throws when `logsDir` cannot be read (the caller checks it first).
+ * directly in `logsDir` are not sessions. A project folder may be a symbolic link (a logs folder that holds only
+ * one project's logs); a broken link is skipped. Throws when `logsDir` cannot be read (the caller checks it first).
  * @param {string} logsDir
  * @returns {string[]}
  */
 export function listSessionFiles(logsDir) {
   const files = [];
   for (const project of readdirSync(logsDir, { withFileTypes: true })) {
-    if (!project.isDirectory()) continue;
     const dir = join(logsDir, project.name);
+    if (!project.isDirectory() && !(project.isSymbolicLink() && isDirectory(dir))) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.jsonl')) files.push(join(dir, entry.name));
+      if (entry.name.endsWith('.jsonl') && (entry.isFile() || (entry.isSymbolicLink() && isFile(join(dir, entry.name))))) {
+        files.push(join(dir, entry.name));
+      }
     }
   }
   return files.sort();

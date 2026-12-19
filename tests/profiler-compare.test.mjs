@@ -73,6 +73,16 @@ test('a growth shows a plus sign, counts have no unit', () => {
   assert.deepEqual(rows.get('kept turns'), ['kept turns', '0', '1', '+1', '—', '']);
 });
 
+test('background work is a row, and a result without it compares as 0', () => {
+  const old = result({ time: { model: 10 * MIN } });
+  delete old.time.background; // a result written before the kind existed
+  const { rows } = compare(old, result({ time: { background: 25 * MIN } }));
+  assert.deepEqual(rows.get('time: background work'), ['time: background work', '0.0 min', '25.0 min', '+25.0 min', '—', '']);
+  const names = [...rows.keys()];
+  assert.ok(names.indexOf('time: model') < names.indexOf('time: background work'));
+  assert.ok(names.indexOf('time: background work') < names.indexOf('time: waiting for a human'));
+});
+
 // @scenario profiler/comparison :: Different break thresholds
 test('different break thresholds print a note above the table', () => {
   const { text } = compare(result({ breakAfterMs: 30 * MIN }), result({ breakAfterMs: 60 * MIN }));

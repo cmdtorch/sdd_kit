@@ -4,12 +4,12 @@
 // so the kinds add up exactly to the part's elapsed time. Subagents count only through the main session's `Agent`
 // call; their own events give no kind of time here. Every time is epoch ms.
 //
-//   classifyCommand(command)   'e2e' | 'test' | null
+//   classifyCommand(command, { testCommands })   'e2e' | 'test' | null
 //   timeKinds(events, options) the kinds of time of one part, see below
 //   addKinds(a, b)             the sum of two parts (two sessions at the same time add up)
 
 /** The kinds of time in priority order (the first one that covers a moment wins), then `other`. */
-export const KINDS = ['subagents', 'e2e', 'tests', 'hooks', 'tools', 'apiRetries', 'model', 'waiting', 'breaks', 'other'];
+export const KINDS = ['subagents', 'e2e', 'tests', 'hooks', 'tools', 'apiRetries', 'model', 'background', 'waiting', 'breaks', 'other'];
 
 /** The default break threshold: a pause longer than this is a break. */
 export const DEFAULT_BREAK_AFTER_MS = 30 * 60 * 1000;
@@ -121,8 +121,36 @@ function skipOptions(words, withValue) {
   return words.slice(k);
 }
 
-/** The kind of run of one simple command (a word list). */
-function classifyWords(all) {
+// Options of the task runners `make`, `just`, `task` and `mise run` that take the next word as their value, so the
+// task name after them is found (`make -C backend test`, `mise run be:test`).
+const MAKE_OPTIONS_WITH_VALUE = new Set(['-C', '-f', '--file', '--makefile', '-I', '--include-dir', '-o', '-W', '--directory']);
+const JUST_OPTIONS_WITH_VALUE = new Set(['-f', '--justfile', '-d', '--working-directory', '--set', '--shell', '--dotenv-filename', '--dotenv-path']);
+const TASK_OPTIONS_WITH_VALUE = new Set(['-d', '--dir', '-t', '--taskfile', '-o', '--output', '-c', '--concurrency']);
+const MISE_OPTIONS_WITH_VALUE = new Set(['-C', '--cd', '-E', '--env', '-j', '--jobs', '-o', '--output', '-t', '--tool']);
+
+/** True when a task name contains the word `test` or `tests`, split at any non-alphanumeric sign (`be:test`, `test:unit`). */
+const isTestTask = (name) => typeof name === 'string' && name.split(/[^A-Za-z0-9]+/).some((w) => w === 'test' || w === 'tests');
+
+/** The words of a `--test-command` prefix (the first simple command of its text). */
+const prefixWords = (prefix) => (typeof prefix === 'string' ? simpleCommands(prefix)[0] ?? [] : []);
+
+/** True when `words` start with the prefix words; the first word compares by program name (`/usr/bin/make`). */
+function startsWithWords(words, prefix) {
+  if (!prefix.length || words.length < prefix.length) return false;
+  if (programName(words[0]) !== programName(prefix[0])) return false;
+  return prefix.every((w, k) => k === 0 || words[k] === w);
+}
+
+/** The kind of run of one simple command (a word list); `prefixes` are word lists of `--test-command` prefixes,
+ * tried after the runners. */
+function classifyWords(all, prefixes = []) {
+  const words = withoutWrappers(all);
+  if (!words.length) return null;
+  return runOf(words) ?? (prefixes.some((p) => startsWithWords(words, p)) ? 'test' : null);
+}
+
+/** The words of a simple command after its leading variable assignments and wrappers. */
+function withoutWrappers(all) {
   let words = all;
   // leading variable assignments and wrappers
   for (;;) {
@@ -144,9 +172,16 @@ function classifyWords(all) {
       while (words.length && words[0].startsWith('-')) words = words.slice(1);
     } else if ((program === 'uv' || program === 'poetry') && words[1] === 'run') {
       words = skipOptions(words.slice(2), RUN_OPTIONS_WITH_VALUE);
+    } else if (program === 'mise' && (words[1] === 'exec' || words[1] === 'x')) {
+      const end = words.indexOf('--');
+      words = end === -1 ? [] : words.slice(end + 1);
     } else break;
   }
-  if (!words.length) return null;
+  return words;
+}
+
+/** The kind of run of a simple command without its wrappers. */
+function runOf(words) {
   const program = programName(words[0]);
   const args = words.slice(1);
 
@@ -169,7 +204,29 @@ function classifyWords(all) {
   if (program === 'npm' || program === 'pnpm' || program === 'yarn') {
     const rest = skipOptions(args, PACKAGE_OPTIONS_WITH_VALUE);
     if (rest[0] === 'test') return 'test';
-    return (rest[0] === 'run' || rest[0] === 'run-script') && rest[1] === 'test' ? 'test' : null;
+    if (rest[0] === 'run' || rest[0] === 'run-script') return isTestTask(rest[1]) ? 'test' : null;
+    // pnpm and yarn run a script named directly (`yarn test:unit`); npm does not
+    return program !== 'npm' && /[^A-Za-z0-9]/.test(rest[0] ?? '') && isTestTask(rest[0]) ? 'test' : null;
+  }
+  if (program === 'mise') {
+    if (args[0] !== 'run' && args[0] !== 'r') return null;
+    return isTestTask(skipOptions(args.slice(1), MISE_OPTIONS_WITH_VALUE)[0]) ? 'test' : null;
+  }
+  if (program === 'just') return isTestTask(skipOptions(args, JUST_OPTIONS_WITH_VALUE)[0]) ? 'test' : null;
+  if (program === 'make' || program === 'gmake' || program === 'task') {
+    // every target or task given; options and variable assignments are skipped
+    const withValue = program === 'task' ? TASK_OPTIONS_WITH_VALUE : MAKE_OPTIONS_WITH_VALUE;
+    for (let k = 0; k < args.length; k += 1) {
+      const a = args[k];
+      if (a === '--') continue;
+      if (a.startsWith('-')) {
+        if (withValue.has(a)) k += 1;
+        continue;
+      }
+      if (ASSIGNMENT.test(a)) continue;
+      if (isTestTask(a)) return 'test';
+    }
+    return null;
   }
   if (/^python(?:3(?:\.\d+)?)?$/.test(program)) {
     const m = args.indexOf('-m');
@@ -183,15 +240,20 @@ function classifyWords(all) {
  * `e2e` when one of its simple commands is `node` running the script `e2e-run.mjs`, otherwise `test` when one runs
  * a common test runner as its program (`pytest`, `vitest`, `jest`, `playwright test`, `go test`, `cargo test`,
  * `npm`/`pnpm`/`yarn` `test` or `run test` after their leading options, `node --test`, `python -m pytest`), after
- * leading variable assignments and the wrappers `env`, `timeout <n>`, `npx`, `uv run` and `poetry run`; otherwise
- * null. A runner that is only named (an argument, a file path,
- * here-document text) is no run, so `cd backend && pytest x` is a test run and `grep -rn pytest docs/` is not.
+ * leading variable assignments and the wrappers `env`, `timeout <n>`, `npx`, `uv run`, `poetry run` and
+ * `mise exec --`; also `test` when it runs a task-runner task named with the word `test` or `tests` (`mise run
+ * be:test`, `make test`, `just test`, `task test`, `npm run test:unit`, `yarn test:unit`), or starts with one of
+ * the `testCommands` prefixes (word by word, `--test-command` of the CLI); otherwise null. A runner that is only
+ * named (an argument, a file path, here-document text) is no run, so `cd backend && pytest x` is a test run and
+ * `grep -rn pytest docs/` is not.
  * @param {unknown} command
+ * @param {{ testCommands?: string[] }} [options]
  * @returns {'e2e'|'test'|null}
  */
-export function classifyCommand(command) {
+export function classifyCommand(command, { testCommands = [] } = {}) {
   if (typeof command !== 'string' || !command) return null;
-  const kinds = simpleCommands(command).map(classifyWords);
+  const prefixes = (Array.isArray(testCommands) ? testCommands : []).map(prefixWords).filter((p) => p.length);
+  const kinds = simpleCommands(command).map((words) => classifyWords(words, prefixes));
   if (kinds.includes('e2e')) return 'e2e';
   return kinds.includes('test') ? 'test' : null;
 }
@@ -201,15 +263,16 @@ const zeroTime = () => Object.fromEntries(KINDS.map((k) => [k, 0]));
 /**
  * The kinds of time of the main session part [start, end].
  * @param {object} events buildEvents of the main session
- * @param {{ start?: number, end?: number, breakAfterMs?: number }} [options] the part (default: the whole session)
- *   and the break threshold (a pause equal to it is still waiting)
+ * @param {{ start?: number, end?: number, breakAfterMs?: number, testCommands?: string[] }} [options] the part
+ *   (default: the whole session), the break threshold (a pause equal to it is still waiting) and the
+ *   `--test-command` prefixes for classifyCommand
  * @returns {{ start: number|null, end: number|null, elapsed: number, breakAfterMs: number,
  *   time: Record<string, number>, testRuns: number, e2eRuns: number, testRunMs: number, e2eRunMs: number,
  *   runs: Array<{ kind: 'test'|'e2e', command: string, start: number, end: number, durationMs: number }> }}
  *   `time` holds ms per kind of KINDS and adds up to `elapsed`; `runs` are the test and E2E runs that overlap the
  *   part, with their time clipped to it; `testRunMs`/`e2eRunMs` are the sums of their `durationMs`.
  */
-export function timeKinds(events, { start = events.start, end = events.end, breakAfterMs = DEFAULT_BREAK_AFTER_MS } = {}) {
+export function timeKinds(events, { start = events.start, end = events.end, breakAfterMs = DEFAULT_BREAK_AFTER_MS, testCommands = [] } = {}) {
   const result = { start, end, elapsed: 0, breakAfterMs, time: zeroTime(), testRuns: 0, e2eRuns: 0, testRunMs: 0, e2eRunMs: 0, runs: [] };
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return result;
   result.elapsed = end - start;
@@ -237,7 +300,7 @@ export function timeKinds(events, { start = events.start, end = events.end, brea
       continue;
     }
     const command = typeof tool.input?.command === 'string' ? tool.input.command : null;
-    const run = classifyCommand(command);
+    const run = classifyCommand(command, { testCommands });
     if (!run) {
       add('tools', tool.start, to);
       continue;
@@ -270,6 +333,24 @@ export function timeKinds(events, { start = events.start, end = events.end, brea
       add(time - lastTurnEnd <= breakAfterMs ? 'waiting' : 'breaks', lastTurnEnd, time);
     }
     previousHuman = time;
+  }
+
+  // Background work: a pause runs from the last end of an agent turn before a task notification to that
+  // notification, when no human message and no other task notification lies between them.
+  const notifications = events.taskNotifications ?? [];
+  const humans = (events.humanMessages ?? []).map((m) => m.time);
+  let previousNotification = -Infinity;
+  let h = 0;
+  let lastHuman = -Infinity;
+  i = 0;
+  lastTurnEnd = null;
+  for (const { time } of notifications) {
+    while (i < turnEnds.length && turnEnds[i] <= time) lastTurnEnd = turnEnds[i++];
+    while (h < humans.length && humans[h] <= time) lastHuman = humans[h++];
+    if (lastTurnEnd !== null && lastTurnEnd > lastHuman && lastTurnEnd > previousNotification && lastTurnEnd < time) {
+      add('background', lastTurnEnd, time);
+    }
+    previousNotification = time;
   }
 
   // The sweep: at each edge, the first kind with an open interval owns the span up to the next edge.

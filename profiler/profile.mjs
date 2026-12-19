@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The session profiler: a maintainers' tool of this repository, never installed into a project.
 //
-//   node profiler/profile.mjs report [--change <name>] [--logs <folder>] [--break-after <minutes>] [--out <folder>]
-//                                    [<session.jsonl>...]
+//   node profiler/profile.mjs report [--change <name>] [--logs <folder>] [--break-after <minutes>]
+//                                    [--test-command <prefix>]... [--out <folder>] [<session.jsonl>...]
 //   node profiler/profile.mjs compare <base> <new>
 //
 // `report` reads the Claude Code session logs of one change (or the named session files) and prints a Markdown
@@ -23,13 +23,16 @@ import { toMarkdown, toResult } from './lib/render.mjs';
 import { readResult, toComparison } from './lib/compare.mjs';
 
 const USAGE = `Usage:
-  node profiler/profile.mjs report [--change <name>] [--logs <folder>] [--break-after <minutes>] [--out <folder>] [<session.jsonl>...]
+  node profiler/profile.mjs report [--change <name>] [--logs <folder>] [--break-after <minutes>]
+                                   [--test-command <prefix>]... [--out <folder>] [<session.jsonl>...]
   node profiler/profile.mjs compare <base> <new>
 
 report    profile the Claude Code sessions of one change, or the named session files
   --change <name>          the change: sessions whose tool calls name it (its folder or a --change argument)
   --logs <folder>          the logs folder (default: $CLAUDE_CONFIG_DIR/projects, otherwise ~/.claude/projects)
   --break-after <minutes>  a pause longer than this is a break, not waiting for a human (default: 30)
+  --test-command <prefix>  a shell command starting with these words is a test run too, such as
+                           "mise run fe:integration" (repeatable)
   --out <folder>           also write report.md and profile.json into this folder (created when missing)
 
 compare   compare two results (profile.json files written by report --out): one row per metric with both values,
@@ -44,12 +47,14 @@ const fail = (message) => {
 };
 
 /**
- * Parses options of the form `--name value` or `--name=value`; other arguments are positional.
+ * Parses options of the form `--name value` or `--name=value`; other arguments are positional. An option whose key
+ * is in `repeatable` collects its values into an array; another option keeps its last value.
  * @param {string[]} argv
  * @param {Record<string, string>} known option name -> key of the result
- * @returns {{ options: Record<string, string>, positional: string[] }}
+ * @param {string[]} [repeatable] keys of the options that may be given more than once
+ * @returns {{ options: Record<string, string|string[]>, positional: string[] }}
  */
-export function parseOptions(argv, known) {
+export function parseOptions(argv, known, repeatable = []) {
   const options = {};
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
@@ -68,7 +73,8 @@ export function parseOptions(argv, known) {
     if (!key) fail(`unknown option ${name}`);
     const value = eq > 0 ? arg.slice(eq + 1) : argv[(i += 1)];
     if (value === undefined || value === '') fail(`${name} needs a value`);
-    options[key] = value;
+    if (repeatable.includes(key)) (options[key] ??= []).push(value);
+    else options[key] = value;
   }
   return { options, positional };
 }
@@ -115,9 +121,10 @@ function findSessions({ change, logs, files }) {
 
 /**
  * Gathers the numbers of a report (the input of render.mjs toResult).
- * @param {{ change: string|null, logs?: string, files: string[], breakAfterMs: number }} options
+ * @param {{ change: string|null, logs?: string, files: string[], breakAfterMs: number, testCommands?: string[] }} options
+ *   `testCommands`: the `--test-command` prefixes, passed to every classification of a shell command
  */
-export function gather({ change = null, logs, files = [], breakAfterMs: breakMs = DEFAULT_BREAK_AFTER_MS }) {
+export function gather({ change = null, logs, files = [], breakAfterMs: breakMs = DEFAULT_BREAK_AFTER_MS, testCommands = [] }) {
   if (!change && !files.length) fail('a change name (--change <name>) or session files are needed');
   const { sessions: read, where } = findSessions({ change, logs, files });
 
@@ -152,7 +159,7 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
   // kinds of time: main sessions only, summed over the counted parts
   let kinds = { breakAfterMs: breakMs, time: {}, runs: [] };
   for (const { events, part } of covered) {
-    if (part) kinds = addKinds(kinds, timeKinds(events, { start: part.start, end: part.end, breakAfterMs: breakMs }));
+    if (part) kinds = addKinds(kinds, timeKinds(events, { start: part.start, end: part.end, breakAfterMs: breakMs, testCommands }));
   }
 
   // tokens per stage, by the time of each model call (a subagent's calls outside the parts go to its start's stage)
@@ -212,8 +219,9 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
   );
 
   const withStage = (item) => ({ ...item, stage: stageOf(item.start) });
-  const runs = testRuns(entries, classifyCommand);
-  const waste = findWaste(entries, { classify: classifyCommand });
+  const classify = (command) => classifyCommand(command, { testCommands });
+  const runs = testRuns(entries, classify);
+  const waste = findWaste(entries, { classify });
   for (const w of Object.values(waste)) w.examples = w.examples.map(withStage);
   const top = topLists(entries);
 
@@ -229,6 +237,7 @@ export function gather({ change = null, logs, files = [], breakAfterMs: breakMs 
     change: change ?? null,
     kitVersion: version,
     breakAfterMs: breakMs,
+    testCommands: [...testCommands],
     sessions: sessionRows,
     elapsedMs: kinds.elapsed ?? 0,
     time: kinds.time,
@@ -249,10 +258,17 @@ export function report(argv, { stdout = process.stdout } = {}) {
     '--change': 'change',
     '--logs': 'logs',
     '--break-after': 'breakAfter',
+    '--test-command': 'testCommands',
     '--out': 'out',
-  });
+  }, ['testCommands']);
   const result = toResult(
-    gather({ change: options.change ?? null, logs: options.logs, files: positional, breakAfterMs: breakAfterMs(options.breakAfter) }),
+    gather({
+      change: options.change ?? null,
+      logs: options.logs,
+      files: positional,
+      breakAfterMs: breakAfterMs(options.breakAfter),
+      testCommands: options.testCommands ?? [],
+    }),
   );
   const markdown = toMarkdown(result);
   if (options.out) {

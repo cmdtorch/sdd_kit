@@ -89,6 +89,16 @@ class SessionLog {
     });
   }
 
+  /** A task notification: a user record that tells the agent that background work (a background subagent, a
+   * background command or a monitor) ended; the text starts with `<task-notification>`. */
+  notification(at, taskId = 'task-1') {
+    return this.record({
+      ...this.base(at),
+      type: 'user',
+      message: { role: 'user', content: `<task-notification>\n<task-id>${taskId}</task-id>\n<status>completed</status>\n</task-notification>` },
+    });
+  }
+
   /**
    * One model call (one `message.id`), split over one record per time in `at`. Every record carries the same
    * usage, as real logs do. The tool_use blocks go into the last records; the others hold a text block.

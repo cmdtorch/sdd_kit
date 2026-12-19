@@ -48,9 +48,9 @@ node installer/sdd-kit.mjs install --target /path/to/scratch-repo
 ## Profiling a change
 
 `profiler/profile.mjs` reads the Claude Code session logs of one change and shows where its time and tokens went:
-stages, kinds of time (model, tools, test and E2E runs, subagents, hooks, waiting for a human, breaks), subagents,
-hooks and waste. It is a tool for the maintainers of this repository: the installer copies only `kit/`, so it never
-reaches a project. Plain Node.js 22, no dependencies.
+stages, kinds of time (model, tools, test and E2E runs, subagents, hooks, background work, waiting for a human,
+breaks), subagents, hooks and waste. It is a tool for the maintainers of this repository: the installer copies only
+`kit/`, so it never reaches a project. Plain Node.js 22, no dependencies.
 
 ```bash
 # the report of one change, from the logs folder ($CLAUDE_CONFIG_DIR/projects, otherwise ~/.claude/projects)
@@ -59,6 +59,9 @@ node profiler/profile.mjs report --change <name> --out <folder>
 # options: another logs folder, another break threshold (default 30 minutes), or named session files
 node profiler/profile.mjs report --change <name> --logs <folder> --break-after 60
 node profiler/profile.mjs report <session.jsonl> [<session.jsonl>...]
+
+# a project's own test command (repeatable): a shell command that starts with these words is a test run
+node profiler/profile.mjs report --change <name> --test-command "mise run be:test"
 
 # compare two results, e.g. the same kind of feature on two kit versions
 node profiler/profile.mjs compare <base>/profile.json <new>/profile.json
@@ -72,8 +75,14 @@ node profiler/profile.mjs compare <base>/profile.json <new>/profile.json
   because a metric grew.
 - Neither output holds a prompt, an answer or file content: only numbers, times, names, file paths and the start of
   each shell command (120 characters at most, secrets masked as `***`). Still read a report before you share it.
-- The thresholds of the waste list are fixed, so two reports compare; only the logs folder and the break threshold
-  have options.
+- The thresholds of the waste list are fixed, so two reports compare; only the logs folder, the break threshold and
+  the test commands have options. `profile.json` records the `--test-command` prefixes in `thresholds.testCommands`.
+- A test run is a shell command of a common test runner (`npm test`, `pytest`, `go test` and others) or a
+  task-runner task named with `test` (`mise run be:test`, `make test`, `npm run test:unit`). Give a project's other
+  test commands with `--test-command <prefix>`, once per prefix, such as `--test-command "mise run fe:integration"`.
+- Give `--logs` a folder that holds only the profiled project, so your own session (which runs the profiler and may
+  name the change) is not counted. Its project folders may be symbolic links to the real ones in
+  `~/.claude/projects`; a broken link is skipped.
 
 **Profile a feature before and after a release.** Run `report` on a change built with the released kit and on a
 similar change built with the new one, then `compare` the two `profile.json` files: a grown row shows where the new

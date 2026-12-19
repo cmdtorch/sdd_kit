@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +103,71 @@ test('without --logs the logs folder is $CLAUDE_CONFIG_DIR/projects', () => {
   const r = profile(['report', '--change', 'add-export'], { CLAUDE_CONFIG_DIR: config });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /sess-default/);
+});
+
+// @scenario profiler/session-report :: Project folders as symbolic links
+test('a logs folder whose project folder is a symbolic link covers its session and reads its subagents', () => {
+  const real = tmp();
+  const log = changeSession('sess-linked');
+  const agent = log.subagent({ id: 'a1', type: 'task-implementer', description: 'Group 1' });
+  agent.human('10:10', 'task text').model('10:12', { usage: { output: 30 } });
+  log.write(real);
+  const logs = tmp();
+  symlinkSync(join(real, 'project-a'), join(logs, 'project-a'), 'dir');
+  symlinkSync(join(real, 'no-such-project'), join(logs, 'broken-link'), 'dir'); // a broken link is skipped
+  const out = join(tmp(), 'out');
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /sess-linked/);
+  const json = readJson(out);
+  assert.deepEqual(json.sessions.map((s) => s.id), ['sess-linked']);
+  assert.deepEqual(json.subagents.map((s) => s.id), ['a1']);
+});
+
+// @scenario profiler/session-report :: A project's own test command
+test('--test-command makes a project command a test run; without it the command is not one', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-mise' }).human('09:59', 'please add the export');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  bash(log, '10:30', 'mise run fe:integration integration/a.spec.ts', { ms: 2 * MIN });
+  edit(log, '11:00', 'openspec/changes/add-export/tasks.md');
+  log.model('11:00:10', { usage: { output: 50 } });
+  log.write(logs);
+
+  const withOut = join(tmp(), 'with');
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', withOut, '--test-command', 'mise run fe:integration']);
+  assert.equal(r.status, 0, r.stderr);
+  const withJson = readJson(withOut);
+  assert.equal(withJson.tests.test.count, 1);
+  assert.ok(withJson.time.tests >= 2 * MIN, JSON.stringify(withJson.time));
+  assert.deepEqual(withJson.thresholds.testCommands, ['mise run fe:integration']);
+
+  const plainOut = join(tmp(), 'plain');
+  const p = profile(['report', '--change', 'add-export', '--logs', logs, '--out', plainOut]);
+  assert.equal(p.status, 0, p.stderr);
+  const plainJson = readJson(plainOut);
+  assert.equal(plainJson.tests.test.count, 0);
+  assert.equal(plainJson.time.tests, 0);
+  assert.deepEqual(plainJson.thresholds.testCommands, []);
+});
+
+test('--test-command is repeatable and needs a value', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 'sess-two-cmds' }).human('09:59', 'please add the export');
+  edit(log, '10:00', 'openspec/changes/add-export/proposal.md');
+  bash(log, '10:20', 'mise run fe:integration integration/a.spec.ts');
+  bash(log, '10:30', 'bin/check-all');
+  edit(log, '11:00', 'openspec/changes/add-export/tasks.md');
+  log.write(logs);
+  const out = join(tmp(), 'out');
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out,
+    '--test-command', 'mise run fe:integration', '--test-command=bin/check-all']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readJson(out).tests.test.count, 2);
+
+  const missing = profile(['report', '--change', 'add-export', '--logs', logs, '--test-command']);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /--test-command/);
 });
 
 // @scenario profiler/session-report :: Two named files

@@ -12,6 +12,8 @@
 //                        `end` its tool_result record (null without a result); `timedOut` = an error result whose
 //                        text contains `timed out`
 //   humanMessages        [{ time }] by the rule of design.md "Human messages"
+//   taskNotifications    [{ time }] user records whose text starts with `<task-notification>`: background work
+//                        (a background subagent, a background command or a monitor) ended; no text is kept
 //   assistantTurnEnds    [time] the end of every model call that did not stop for a tool call
 //   hookRuns             [{ name, event, durationMs, start, end }] a hook record with `durationMs` ends at its record
 //   hookBlocks           [{ hookName, hookEvent, time }] `hook_blocking_error` attachments
@@ -70,6 +72,22 @@ function resultText(content) {
   return '';
 }
 
+/** The text of a user record's message: its string content or its first text block ('' when none). */
+function userText(record) {
+  const content = record.message?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.find((b) => b?.type === 'text')?.text ?? '';
+  return '';
+}
+
+/** True when a user record tells the agent that background work ended. */
+export function isTaskNotification(record) {
+  if (record.type !== 'user') return false;
+  const content = record.message?.content;
+  if (Array.isArray(content) && content.some((b) => b?.type === 'tool_result')) return false;
+  return userText(record).trimStart().startsWith('<task-notification>');
+}
+
 /** True when a user record is a message typed by a human (design.md "Human messages"). */
 export function isHumanMessage(record) {
   if (record.type !== 'user' || record.isMeta || record.isCompactSummary) return false;
@@ -94,6 +112,7 @@ export function buildEvents(session, { withSubagents = true } = {}) {
   const toolCalls = [];
   const toolById = new Map();
   const humanMessages = [];
+  const taskNotifications = [];
   const hookRuns = [];
   const hookBlocks = [];
   const apiRetries = [];
@@ -151,6 +170,8 @@ export function buildEvents(session, { withSubagents = true } = {}) {
         }
       } else if (isHumanMessage(record)) {
         humanMessages.push({ time });
+      } else if (isTaskNotification(record)) {
+        taskNotifications.push({ time });
       }
     } else if (record.type === 'attachment' && record.attachment && typeof record.attachment === 'object') {
       const a = record.attachment;
@@ -179,6 +200,7 @@ export function buildEvents(session, { withSubagents = true } = {}) {
     modelCalls,
     toolCalls: toolCalls.sort(byStart),
     humanMessages: humanMessages.sort((a, b) => a.time - b.time),
+    taskNotifications: taskNotifications.sort((a, b) => a.time - b.time),
     assistantTurnEnds: modelCalls
       .filter((c) => c.stopReason !== 'tool_use')
       .map((c) => c.end)
