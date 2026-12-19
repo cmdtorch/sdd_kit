@@ -9,6 +9,7 @@ import { parseYaml, YamlError } from '../kit/openspec/tooling/lib/yaml.mjs';
 import { toLines, fenceMask, stripComments, firstTable, splitRow, taskCounts } from '../kit/openspec/tooling/lib/markdown.mjs';
 import { parseDeltaSpec, parseMainSpec } from '../kit/openspec/tooling/lib/spec-parser.mjs';
 import { parseClarifications, roundStatus, answerLetters, isBlankAnswer } from '../kit/openspec/tooling/lib/clarifications.mjs';
+import * as projectLib from '../kit/openspec/tooling/lib/project.mjs';
 import { usesNewPlanning } from '../kit/openspec/tooling/lib/project.mjs';
 import { cliSkipReason, makeProject, openspecJson } from './helpers/openspec.mjs';
 
@@ -363,8 +364,25 @@ describe('version gate of the new planning rules (usesNewPlanning)', () => {
     }
   });
 
-  test('the test-case schemas and schemas outside the kit keep the earlier rules whatever the stamp', () => {
+  test('schemas outside the kit keep the earlier rules whatever the stamp', () => {
     for (const schema of ['clarify-qa', 'clarify-ai-qa', 'spec-driven']) assert.equal(uses(schema, '0.6.0'), false, schema);
+  });
+});
+
+describe('kit schemas: clarify and lean only', () => {
+  test('the kit schemas are clarify and lean, and only clarify has the question rounds', () => {
+    assert.deepEqual(projectLib.KIT_SCHEMAS, ['clarify', 'lean']);
+    assert.deepEqual(projectLib.CLARIFY_FAMILY, ['clarify']);
+    for (const schema of ['clarify-ai-qa', 'clarify-qa']) {
+      assert.equal(projectLib.isKitSchema(schema), false, schema);
+      assert.equal(projectLib.isClarifyFamily(schema), false, schema);
+    }
+  });
+
+  test('the library has no test-case schema list and no test-cases artifact', () => {
+    assert.equal('TEST_CASE_SCHEMAS' in projectLib, false);
+    assert.equal('hasTestCases' in projectLib, false);
+    assert.equal('test-cases.md' in projectLib.ARTIFACT_FILES, false);
   });
 });
 

@@ -37,12 +37,12 @@ const E2E_MD = '# E2E Stage\n\nMode: real backend\nTests: e2e/\nStart: command `
 const SKIPPED_MD = '# E2E Stage\n\nMode: skipped\nNote: no screen changes\n';
 
 const T = {
-  main: { file: 'e2e/export.spec.ts', title: 'exports the two paid sales of March 2026', line: 4, cases: [TWO] },
-  empty: { file: 'e2e/export-errors.spec.ts', title: 'rejects an empty month', line: 4, cases: [EMPTY] },
-  second: { file: 'e2e/export-errors.spec.ts', title: 'rejects a second export of the same month', line: 8, cases: [SECOND] },
-  snapshot: { file: 'e2e/screens.spec.ts', title: 'snapshot of the orders list', line: 3, cases: [] },
-  old: { file: 'e2e/old.spec.ts', title: 'exports nothing', line: 4, cases: [OLD] },
-  refunded: { file: 'e2e/export.spec.ts', title: 'skips a refunded sale', line: 8, cases: [REFUNDED] },
+  main: { file: 'e2e/export.spec.ts', title: 'exports the two paid sales of March 2026', line: 4, scenarios: [TWO] },
+  empty: { file: 'e2e/export-errors.spec.ts', title: 'rejects an empty month', line: 4, scenarios: [EMPTY] },
+  second: { file: 'e2e/export-errors.spec.ts', title: 'rejects a second export of the same month', line: 8, scenarios: [SECOND] },
+  snapshot: { file: 'e2e/screens.spec.ts', title: 'snapshot of the orders list', line: 3, scenarios: [] },
+  old: { file: 'e2e/old.spec.ts', title: 'exports nothing', line: 4, scenarios: [OLD] },
+  refunded: { file: 'e2e/export.spec.ts', title: 'skips a refunded sale', line: 8, scenarios: [REFUNDED] },
 };
 
 function write(root, rel, content) {
@@ -57,7 +57,10 @@ function specFile(tests) {
   return lines.join('\n');
 }
 
-/** The e2e-runs.json of recorded `tests` (T entries), in one or more runs. */
+/**
+ * The e2e-runs.json of recorded `tests` (T entries), in one or more runs. `cases`: the case references a run of an
+ * older kit recorded (refs.cases), kept as old run data.
+ */
 function runsJson(...runs) {
   return JSON.stringify({
     runs: runs.map((tests, k) => ({
@@ -71,7 +74,7 @@ function runsJson(...runs) {
 }
 
 /** An archived change: its .openspec.yaml, e2e.md (null: none) and e2e-runs.json of `runs` (null: none). */
-function archived(root, name, { e2e = E2E_MD, runs = null, schema = 'clarify-ai-qa' } = {}) {
+function archived(root, name, { e2e = E2E_MD, runs = null, schema = 'clarify' } = {}) {
   const dir = `openspec/changes/archive/${name}`;
   write(root, `${dir}/.openspec.yaml`, `schema: ${schema}\ncreated: 2026-11-10\nx-sdd-kit: 0.8.1\n`);
   if (e2e !== null) write(root, `${dir}/e2e.md`, e2e);
@@ -89,20 +92,20 @@ function openChange(root, name = OPEN) {
 /**
  * The main project: the archived change 2026-11-20-sale-export whose runs recorded every test of T; T.old's
  * file no longer exists; e2e/login.spec.ts holds a test no run recorded; e2e/export-again.spec.ts (not recorded)
- * references the case of T.main; api/tests/export.test.ts covers the empty month with the reference, and
- * api/tests/second.test.ts checks a second export without it. "Export of a refunded sale" is an accepted case.
+ * references the scenario of T.main; api/tests/export.test.ts covers the empty month with the reference, and
+ * api/tests/second.test.ts checks a second export without it. "Export of a refunded sale" is an accepted scenario.
  */
 function project({ e2e = `${E2E_MD}\n## Accepted cases\n- ${CAP} :: ${REFUNDED} — the refund screen is not built yet\n` } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdd-kit-e2e-prune-'));
   write(root, 'openspec/config.yaml', 'schema: spec-driven\n');
   mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
   write(root, 'e2e/playwright.config.ts', 'export default { retries: 0 };\n');
-  write(root, T.main.file, specFile([{ title: T.main.title, refs: [caseRef(CAP, TWO)] }, { title: T.refunded.title, refs: [caseRef(CAP, REFUNDED)] }]));
-  write(root, T.empty.file, specFile([{ title: T.empty.title, refs: [caseRef(CAP, EMPTY)] }, { title: T.second.title, refs: [caseRef(CAP, SECOND)] }]));
+  write(root, T.main.file, specFile([{ title: T.main.title, refs: [scenarioRef(CAP, TWO)] }, { title: T.refunded.title, refs: [scenarioRef(CAP, REFUNDED)] }]));
+  write(root, T.empty.file, specFile([{ title: T.empty.title, refs: [scenarioRef(CAP, EMPTY)] }, { title: T.second.title, refs: [scenarioRef(CAP, SECOND)] }]));
   write(root, T.snapshot.file, specFile([{ title: T.snapshot.title, refs: [] }]));
   write(root, 'e2e/login.spec.ts', specFile([{ title: 'signs in', refs: [] }]));
-  write(root, 'e2e/export-again.spec.ts', specFile([{ title: 'exports March again', refs: [caseRef(CAP, TWO)] }]));
-  write(root, 'api/tests/export.test.ts', ['import { exportMonth } from "../src/export";', '', caseRef(CAP, EMPTY), "it('returns only the header for an empty month', () => {", '  expect(exportMonth([])).toBe("date,amount\\n");', '});', ''].join('\n'));
+  write(root, 'e2e/export-again.spec.ts', specFile([{ title: 'exports March again', refs: [scenarioRef(CAP, TWO)] }]));
+  write(root, 'api/tests/export.test.ts', ['import { exportMonth } from "../src/export";', '', scenarioRef(CAP, EMPTY), "it('returns only the header for an empty month', () => {", '  expect(exportMonth([])).toBe("date,amount\\n");', '});', ''].join('\n'));
   write(root, 'api/tests/second.test.ts', ['// checks a second export of the same month', "it('rejects a second export of the same month', () => {});", ''].join('\n'));
   archived(root, ARCHIVED, { e2e, runs: [[T.main, T.empty, T.snapshot, T.old], [T.main, T.second, T.refunded]] });
   execFileSync('git', ['init', '-q'], { cwd: root });
@@ -150,7 +153,7 @@ describe('e2e/pruning: a change\'s E2E tests are the tests its runs recorded', (
     assert.deepEqual(listed(r.json).filter((t) => t === `${T.main.file} :: ${T.main.title}`), [`${T.main.file} :: ${T.main.title}`]);
     const main = r.json.tests.find((t) => t.title === T.main.title);
     assert.equal(main.file, T.main.file);
-    assert.deepEqual(main.refs.map((x) => [x.type, x.capability, x.name]), [['case', CAP, TWO]]);
+    assert.deepEqual(main.refs.map((x) => [x.type, x.capability, x.name]), [['scenario', CAP, TWO]]);
     // the library gives the same list
     assert.deepEqual(listPruning(root, CHANGE).tests.map((t) => `${t.file} :: ${t.title}`), listed(r.json));
   });
@@ -171,7 +174,7 @@ describe('e2e/pruning: a change\'s E2E tests are the tests its runs recorded', (
     let r = prune(root, '--change', CHANGE, '--json');
     assert.ok(!r.json.tests.some((t) => t.file === T.old.file), listed(r.json).join('\n'));
     // the title deleted from a file that still exists
-    write(root, T.empty.file, specFile([{ title: T.second.title, refs: [caseRef(CAP, SECOND)] }]));
+    write(root, T.empty.file, specFile([{ title: T.second.title, refs: [scenarioRef(CAP, SECOND)] }]));
     r = prune(root, '--change', CHANGE, '--json');
     assert.ok(!r.json.tests.some((t) => t.title === T.empty.title), listed(r.json).join('\n'));
     assert.ok(r.json.tests.some((t) => t.title === T.second.title));
@@ -184,8 +187,8 @@ describe('e2e/pruning: tests that open changes need are left out', () => {
     const root = project();
     openChange(root);
     write(root, T.main.file, specFile([
-      { title: T.main.title, refs: [caseRef(CAP, TWO)] },
-      { title: T.refunded.title, refs: [caseRef(CAP, REFUNDED)] },
+      { title: T.main.title, refs: [scenarioRef(CAP, TWO)] },
+      { title: T.refunded.title, refs: [scenarioRef(CAP, REFUNDED)] },
       { title: 'exports a refund', refs: [scenarioRef(CAP, REFUND_SCENARIO)] },
     ]));
     const before = snapshot(root);
@@ -204,17 +207,6 @@ describe('e2e/pruning: tests that open changes need are left out', () => {
     assert.match(text.out, new RegExp(`${T.main.title}.*${OPEN}`));
     assert.deepEqual(snapshot(root), before, 'the script changes no file');
   });
-
-  test('a case of an open change on a test-case schema counts like a scenario', () => {
-    const root = project();
-    const dir = 'openspec/changes/add-discounts';
-    write(root, `${dir}/.openspec.yaml`, 'schema: clarify-ai-qa\ncreated: 2026-11-22\nx-sdd-kit: 0.9.0\n');
-    write(root, `${dir}/test-cases.md`, `# Test Cases\n\n## ${CAP}\n\n### Scenario: Discounted sale\n\n#### Case: Export of a discounted sale\nLabels: automated, e2e\n- **Given** a discounted sale\n- **When** the accountant exports\n- **Then** the discount is shown\n`);
-    write(root, T.snapshot.file, specFile([{ title: T.snapshot.title, refs: [] }, { title: 'exports a discount', refs: [caseRef(CAP, 'Export of a discounted sale')] }]));
-    const r = prune(root, '--change', CHANGE, '--json');
-    assert.deepEqual(r.json.later.filter((t) => t.title === T.snapshot.title).map((t) => t.changes), [['add-discounts']]);
-    assert.ok(!r.json.tests.some((t) => t.title === T.snapshot.title));
-  });
 });
 
 describe('e2e/pruning: each test to delete names its coverage below the interface', () => {
@@ -231,7 +223,7 @@ describe('e2e/pruning: each test to delete names its coverage below the interfac
   });
 
   // @scenario e2e/pruning :: Same behaviour without the reference
-  test('a backend test that checks the same behaviour without the reference does not cover the case', () => {
+  test('a backend test that checks the same behaviour without the reference does not cover the scenario', () => {
     const root = project();
     const r = prune(root, '--change', CHANGE, '--json');
     const second = r.json.tests.find((t) => t.title === T.second.title);
@@ -241,7 +233,7 @@ describe('e2e/pruning: each test to delete names its coverage below the interfac
   });
 
   // @scenario e2e/pruning :: Reference only in another E2E test
-  test('the same reference in another test inside e2e/ does not cover the case', () => {
+  test('the same reference in another test inside e2e/ does not cover the scenario', () => {
     const root = project();
     const r = prune(root, '--change', CHANGE, '--json');
     const main = r.json.tests.find((t) => t.title === T.main.title);
@@ -251,6 +243,25 @@ describe('e2e/pruning: each test to delete names its coverage below the interfac
     // the main path's entry ends "not covered" on the line under its title: the other E2E test does not cover it
     assert.match(text, /:: exports the two paid sales of March 2026\n[^\n]*:: Export of a month with two sales — not covered/);
     assert.doesNotMatch(text, /covered by e2e\//);
+  });
+
+  // @scenario e2e/pruning :: Case reference below the interface does not cover
+  test('a case reference of an older run, with the same case reference in a backend test, is not covered', () => {
+    const root = project();
+    const legacy = { file: 'e2e/legacy.spec.ts', title: 'exports an empty month the old way', line: 4, cases: [EMPTY] };
+    write(root, legacy.file, specFile([{ title: legacy.title, refs: [caseRef(CAP, EMPTY)] }]));
+    write(root, 'api/tests/legacy.test.ts', [caseRef(CAP, EMPTY), "it('returns only the header for an empty month', () => {});", ''].join('\n'));
+    archived(root, ARCHIVED, { runs: [[T.main, T.empty, T.snapshot, T.old], [T.main, T.second, T.refunded, legacy]] });
+    const r = prune(root, '--change', CHANGE, '--json');
+    assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+    const entry = r.json.tests.find((t) => t.title === legacy.title);
+    assert.ok(entry, listed(r.json).join('\n'));
+    assert.equal(entry.kind, 'test');
+    assert.equal(entry.covered, false);
+    assert.deepEqual(entry.refs.map((x) => x.coverage), [[]]);
+    const text = prune(root, '--change', CHANGE).out;
+    assert.match(text, /:: exports an empty month the old way\n[^\n]*:: Export of an empty month — not covered/);
+    assert.doesNotMatch(text, /covered by api\/tests\/legacy\.test\.ts/);
   });
 });
 
@@ -355,7 +366,7 @@ describe('e2e/pruning: accumulated tests are pruned with a command', () => {
     const root = project({ e2e: `${E2E_MD}\n## Pruning\nStatus: done\n- delete: ${T.empty.file} :: ${T.empty.title} — covered by api/tests/export.test.ts:3\n- later: ${T.main.file} :: ${T.main.title} — open change ${OPEN}\n` });
     openChange(root);
     write(root, T.main.file, specFile([
-      { title: T.main.title, refs: [caseRef(CAP, TWO)] },
+      { title: T.main.title, refs: [scenarioRef(CAP, TWO)] },
       { title: 'exports a refund', refs: [scenarioRef(CAP, REFUND_SCENARIO)] },
     ]));
     let r = prune(root, '--pending', '--json');

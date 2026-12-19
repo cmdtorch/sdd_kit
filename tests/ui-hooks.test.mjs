@@ -386,15 +386,3 @@ describe('artifact-feedback shows check-ui errors after a write (design D4)', ()
     assert.doesNotMatch(ctx, /07-late\.png/);
   });
 });
-
-describe('test-case schemas', () => {
-  test('clarify-ai-qa: test-cases.md is checked too', () => {
-    const root = baseProject('ai-qa-good');
-    const c = 'openspec/changes/add-sale-export';
-    allowed(write(root, `${c}/test-cases.md`), 'test-cases.md without screenshots');
-    mkdirSync(join(root, c, 'sources', 'ui'), { recursive: true });
-    writeFileSync(join(root, c, 'sources', 'ui', '03-export-modal.svg'), '<svg/>');
-    blocked(write(root, `${c}/test-cases.md`), /test-cases of change "add-sale-export" cannot be written yet/, /`03-export-modal\.svg`/);
-    blocked(archive(root, 'add-sale-export'), /check-ui: .*`03-export-modal\.svg`/);
-  });
-});

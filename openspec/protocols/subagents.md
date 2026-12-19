@@ -1,10 +1,9 @@
 <!-- sdd-kit: managed file. Do not edit; local changes are overwritten on kit update. -->
 # Subagent execution protocol
 
-Applies to apply and verify of changes on the `clarify`, `clarify-ai-qa`, `clarify-qa` and `lean` schemas
-stamped with kit version 0.5.0 or later (`x-sdd-kit` in the change's `.openspec.yaml`; a pre-release such as
-`0.5.0-beta.1` counts as its base version). A change without the stamp, or stamped below 0.5.0, is implemented
-and verified as before: by the main agent alone, without implementation, fix or verify subagents.
+Applies to apply and verify of changes on the `clarify` and `lean` schemas stamped with kit version 0.5.0 or
+later (`x-sdd-kit` in the change's `.openspec.yaml`; a pre-release such as `0.5.0-beta.1` counts as its base
+version). A change without the stamp, or stamped below 0.5.0, is implemented and verified as before: by the main agent alone, without implementation, fix or verify subagents.
 
 You are the main agent: you orchestrate and edit no project code or tests yourself. Hand every task group of
 `tasks.md` before the final group to a new subagent, one subagent per group, whatever the size of the change: a
@@ -213,7 +212,7 @@ At other stages (questions, specs, design, tasks) you may hand reading and study
 subagent, Claude Code's `Explore` subagent, and use its summary. Before you start it, say in the chat why: for
 example, the request touches code in several folders and reading them all would fill the chat. Only reading and
 studying code may be handed over: never decisions, answers to clarifying questions, or writing or editing a
-planning artifact (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`, `tasks.md`,
-test cases). Ask it for a summary of what it found that describes every option it sees (for example both
+planning artifact (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`, `tasks.md`).
+Ask it for a summary of what it found that describes every option it sees (for example both
 possible places for a new module), and decide yourself or ask the developer. The reviewer subagents keep writing
 only their review files.

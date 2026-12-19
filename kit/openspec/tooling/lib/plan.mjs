@@ -7,9 +7,7 @@ export const LEVELS = ['unit', 'integration', 'manual'];
 /** The level of a row proven only by the E2E stage: meta-repository changes only (openspec/protocols/metarepo.md). */
 export const E2E_LEVEL = 'e2e';
 export const METAREPO_LEVELS = [...LEVELS, E2E_LEVEL];
-/** Levels a test case labelled `automated` may name in "Test case coverage" (test-case schemas). */
-export const CASE_LEVELS = ['unit', 'integration'];
-/** Allowed starts of a manual reason (plan column "Manual reason", test case line "Manual reason:"). */
+/** Allowed starts of a manual reason (plan column "Manual reason"). */
 export const MANUAL_REASONS = ['cannot be automated:', 'dangerous:'];
 export const DANGEROUS = 'dangerous:';
 
@@ -54,14 +52,6 @@ const col = (row, ...names) => {
   return '';
 };
 
-// "automated, e2e" / "unit + integration" / "—" -> lower-case items, placeholders dropped
-const list = (v) =>
-  String(v)
-    .replace(/`/g, '')
-    .split(/[,;/+]|\s+and\s+|\s+/)
-    .map((x) => x.trim().toLowerCase())
-    .filter((x) => x && !EMPTY.test(x));
-
 // "backend, root" -> ['backend', 'root']; names keep their case (clone names are case-sensitive)
 const repositories = (v) =>
   String(v)
@@ -87,7 +77,6 @@ export function parsePlan(content) {
   const coverage = tableUnder(lines, fences, 'Scenario coverage');
   const exclusions = tableUnder(lines, fences, 'Exclusions');
   const trace = tableUnder(lines, fences, 'Requirement trace');
-  const testCases = tableUnder(lines, fences, 'Test case coverage');
   return {
     runningApplication: runningApplication(lines, fences),
     coverage: {
@@ -107,19 +96,6 @@ export function parsePlan(content) {
       ...exclusions,
       rows: exclusions.rows.map((r) => ({ line: r.line, capability: normName(col(r, 'capability')), scenario: normName(col(r, 'scenario')), reason: col(r, 'reason') })),
     },
-    // test-case schemas only: one row per test case of test-cases.md
-    testCases: {
-      ...testCases,
-      rows: testCases.rows.map((r) => ({
-        line: r.line,
-        capability: normName(col(r, 'capability')),
-        scenario: normName(col(r, 'scenario')),
-        name: normName(col(r, 'case', 'test case')),
-        labels: list(col(r, 'labels')),
-        levels: list(col(r, 'level', 'levels')),
-        repositories: repositories(col(r, 'repository', 'repositories')),
-      })),
-    },
     trace: {
       ...trace,
       rows: trace.rows.map((r) => ({ line: r.line, capability: normName(col(r, 'capability')), requirement: normName(col(r, 'requirement')), sources: col(r, 'sources') })),
@@ -127,7 +103,7 @@ export function parsePlan(content) {
   };
 }
 
-/** True when a parsed table (coverage or testCases) has a Repository column. */
+/** True when a parsed table (the scenario coverage) has a Repository column. */
 export const hasRepositoryColumn = (table) => Boolean(table.columns && (table.columns.includes('repository') || table.columns.includes('repositories')));
 
 export const key = (capability, scenario) => `${capability} :: ${scenario}`;

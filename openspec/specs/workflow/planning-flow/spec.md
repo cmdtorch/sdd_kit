@@ -5,44 +5,6 @@ Lets planning run from the first answer to the end of the tasks without a comman
 
 ## Requirements
 
-### Requirement: Planning goes on without a command
-On a change stamped with kit version 0.6.0 or later, on the `clarify` or `lean` schema, after the agent has written an artifact of the change in this session and nothing waits for the developer, the kit SHALL keep the agent from ending its turn and tell it to write the next artifact. No setting switches this off.
-
-#### Scenario: Next artifact is written without a command
-- **GIVEN** a change stamped 0.6.0 on `clarify` whose proposal the agent has just written and whose Technical round is closed
-- **WHEN** the agent tries to end its turn
-- **THEN** the turn does not end and the agent is told to go on with the specs of that change
-
-#### Scenario: Technical round is prepared next
-- **GIVEN** a change stamped 0.6.0 on `clarify` whose proposal the agent has just written and whose clarifications file has no Technical round section
-- **WHEN** the agent tries to end its turn
-- **THEN** the turn does not end and the agent is told to run the Technical round of that change
-
-#### Scenario: Lean change goes on
-- **GIVEN** a change stamped 0.6.0 on `lean` whose proposal the agent has just written
-- **WHEN** the agent tries to end its turn
-- **THEN** the turn does not end and the agent is told to go on with the specs of that change
-
-#### Scenario: Change not touched in this session is left alone
-- **GIVEN** two active changes stamped 0.6.0, and the agent wrote an artifact only of the first one in this session
-- **WHEN** the agent tries to end its turn after the first change's planning is complete
-- **THEN** the turn ends and the agent is not told to continue the second change
-
-#### Scenario: Change on a test-case schema is not continued
-- **GIVEN** a change on `clarify-qa` whose proposal the agent has just written
-- **WHEN** the agent tries to end its turn
-- **THEN** the turn ends
-
-#### Scenario: Older change is not continued
-- **GIVEN** a change stamped `x-sdd-kit: 0.5.0` on `clarify` whose proposal the agent has just written
-- **WHEN** the agent tries to end its turn
-- **THEN** the turn ends
-
-#### Scenario: Unstamped change is not continued
-- **GIVEN** a change on `clarify` without a kit version stamp whose proposal the agent has just written
-- **WHEN** the agent tries to end its turn
-- **THEN** the turn ends
-
 ### Requirement: The agent stops where a human is needed
 The turn SHALL end, without a continuation, while the change waits for the developer: a question the agent asked, in the clarifications file or in the chat, that has no answer yet; screenshots the developer said they will add; answers that no longer match the written artifacts; an artifact whose check still fails, or whose write stays blocked, after two fix attempts; or a pause the developer asked for.
 
@@ -219,3 +181,36 @@ The kit SHALL NOT register a notification of its own for the moments when the ag
 #### Scenario: No notification hook is installed
 - **WHEN** the kit is installed into a project
 - **THEN** the project's Claude Code settings get no kit hook on the notification event
+
+### Requirement: Planning of clarify and lean changes goes on without a command
+On a change stamped with kit version 0.6.0 or later, on the `clarify` or `lean` schema, after the agent has written an artifact of the change in this session and nothing waits for the developer, the kit SHALL keep the agent from ending its turn and tell it to write the next artifact. No setting switches this off.
+
+#### Scenario: Next artifact is written without a command
+- **GIVEN** a change stamped 0.6.0 on `clarify` whose proposal the agent has just written and whose Technical round is closed
+- **WHEN** the agent tries to end its turn
+- **THEN** the turn does not end and the agent is told to go on with the specs of that change
+
+#### Scenario: Technical round is prepared next
+- **GIVEN** a change stamped 0.6.0 on `clarify` whose proposal the agent has just written and whose clarifications file has no Technical round section
+- **WHEN** the agent tries to end its turn
+- **THEN** the turn does not end and the agent is told to run the Technical round of that change
+
+#### Scenario: Lean change goes on
+- **GIVEN** a change stamped 0.6.0 on `lean` whose proposal the agent has just written
+- **WHEN** the agent tries to end its turn
+- **THEN** the turn does not end and the agent is told to go on with the specs of that change
+
+#### Scenario: Change not touched in this session is left alone
+- **GIVEN** two active changes stamped 0.6.0, and the agent wrote an artifact only of the first one in this session
+- **WHEN** the agent tries to end its turn after the first change's planning is complete
+- **THEN** the turn ends and the agent is not told to continue the second change
+
+#### Scenario: Older change is not continued
+- **GIVEN** a change stamped `x-sdd-kit: 0.5.0` on `clarify` whose proposal the agent has just written
+- **WHEN** the agent tries to end its turn
+- **THEN** the turn ends
+
+#### Scenario: Unstamped change is not continued
+- **GIVEN** a change on `clarify` without a kit version stamp whose proposal the agent has just written
+- **WHEN** the agent tries to end its turn
+- **THEN** the turn ends

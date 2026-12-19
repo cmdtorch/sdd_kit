@@ -1,9 +1,7 @@
 <!-- sdd-kit: managed file. Do not edit; local changes are overwritten on kit update. -->
 # Testing and verification protocol
 
-Applies to changes on the `clarify`, `clarify-ai-qa`, `clarify-qa` and `lean` schemas. The parts about
-test cases (§2 *Test case coverage*, §3 case references, §6 the lists of cases) apply only to
-`clarify-ai-qa` and `clarify-qa`, whose test cases are written per `openspec/protocols/test-cases.md`.
+Applies to changes on the `clarify` and `lean` schemas.
 
 Every spec scenario is a promise. A test exists to prove one promise — never just to raise the test
 count. A test that would still pass with the feature broken is worse than no test: it gives false confidence.
@@ -23,17 +21,13 @@ developer once and suggest writing the commands into CLAUDE.md.
 | `manual` | a check that cannot be automated, or the extra check of a dangerous function | listed for QA in `apply-report.md`, never a task (`openspec/protocols/apply.md` §7) |
 | full suite | the whole test suite of the project | only when the developer explicitly asks for it (§6), and in the project's CI |
 
-Test cases carry coarser **verification labels** (`openspec/protocols/test-cases.md`): `automated` (a test
-below the user interface), `e2e` (the full user path through the interface, tested in the E2E stage of
-`openspec/protocols/e2e.md`) and
-`manual` (checked by hand). A case never names a level; the verification plan picks `unit` and/or
-`integration` for each `automated` case.
+The full user path through the interface is tested in the E2E stage (`openspec/protocols/e2e.md`), for the
+scenarios listed in the change's `e2e.md`.
 
-**Manual only with a reason.** A `manual` row of the plan (its "Manual reason" column) and a test case labelled
-`manual` (its `Manual reason:` line) give a reason that starts with `cannot be automated:` or `dangerous:`,
-followed by the explanation, e.g. `cannot be automated: a new developer judges whether the README is clear`.
-Difficulty or effort is never a reason: automate the check. Never ask the developer whether a check should be
-automated or stay manual; decide by these rules. The kit's checks report a missing or malformed reason, and the
+**Manual only with a reason.** A `manual` row of the plan (its "Manual reason" column) gives a reason that starts
+with `cannot be automated:` or `dangerous:`, followed by the explanation, e.g. `cannot be automated: a new
+developer judges whether the README is clear`. Difficulty or effort is never a reason: automate the check. Never
+ask the developer whether a check should be automated or stay manual; decide by these rules. The kit's checks report a missing or malformed reason, and the
 next artifact cannot be written until it is fixed.
 
 **Dangerous functions.** A function is **dangerous** when it moves money (payments, payouts, charges, balances),
@@ -75,14 +69,6 @@ the parts work together (permissions, persistence, serialisation, wiring), not f
 
 - <what the tests need: services, seed data, feature flags>
 - Running application: no
-
-## Test case coverage
-
-| Capability | Scenario | Case | Labels | Level |
-|---|---|---|---|---|
-| inventory/sale-export | Successful export | Export of a month with two sales | automated, e2e | integration |
-| inventory/sale-export | Totals are rounded | Amount 0.005 rounds up | automated | unit |
-| inventory/sale-export | Successful export | Long shop name wraps in the header | manual | — |
 ```
 
 - **Every** scenario of every delta spec of the change appears in *Scenario coverage* or *Exclusions*.
@@ -93,12 +79,7 @@ the parts work together (permissions, persistence, serialisation, wiring), not f
   to test is a reason neither for an exclusion nor for `manual`: automate it.
 - `Manual reason` is filled only on `manual` rows (§1); other rows have `—`.
 - *Requirement trace* maps each requirement to its sources (`[Q<n>]`, `[D<n>]`, `[desc]`). This is the
-  only place where spec items are tied to clarification answers. On the test-case schemas, a requirement
-  changed during the test-case review may also cite its entry of "Spec changes during test-case review".
-- *Test case coverage* — test-case schemas only: **every** test case of `test-cases.md`, with its exact
-  capability path, scenario name, case name and labels. A case labelled `automated` names its level:
-  `unit`, `integration` or both (`unit, integration`). A case labelled only `e2e` or `manual` has no
-  level (`—`).
+  only place where spec items are tied to clarification answers.
 - *Environment* ends with the line `Running application: yes` or `Running application: no`: `yes` when
   checks need the application running (integration checks through the running stack, or the E2E stage). With
   `yes` the agent runs the start check before the first task (`openspec/protocols/apply.md` §4).
@@ -124,21 +105,7 @@ it('exports the paid sales of the period', async () => { /* ... */ });
 - One test may carry several markers (one per line). A scenario may have several tests.
 - Helper tests without a marker are fine. Each test that comes from a spec scenario carries its marker,
   and so does each regression test for a bug in specified behaviour.
-- **Case references** (test-case schemas): a test that proves a test case also carries
-  `@case <capability-path> :: <case name>` with the exact case name of `test-cases.md`, with the same
-  placement rules. One test may reference several cases; a case may have several tests. Before archive,
-  every `automated` case has at least one test that references it; an `e2e` case needs an E2E test in the
-  E2E stage (`openspec/protocols/e2e.md`), a `manual` case none.
-  A reference to a case of an archived change is fine; a reference that matches no case of an active or
-  archived change is warned about (usually a typo or a renamed case).
-
-  ```ts
-  // @scenario inventory/sale-export :: Successful export
-  // @case inventory/sale-export :: Export of a month with two sales
-  it('exports the paid sales of March 2026', async () => { /* ... */ });
-  ```
-
-- The kit finds markers and case references by reading the project files (git-tracked and untracked, not ignored, outside
+- The kit finds markers by reading the project files (git-tracked and untracked, not ignored, outside
   `openspec/`). Paths listed in `openspec/markers-ignore` (one pattern per line: `docs/`, `CHANGELOG.md`,
   `**/examples`) are skipped: use it for documentation or sample code that shows markers. Check them with
   `node openspec/tooling/checks/check-traceability.mjs --change <change> --markers`.
@@ -226,27 +193,24 @@ subagents (`openspec/protocols/subagents.md` §8).
    that no duration is written, then start `make test`. Start it in the background when it is long (§5). Its
    absence never blocks apply or the archive: when the developer did not ask for it, apply ends without a full-suite
    run and you tell the developer that the change is ready to archive.
-4. Write `apply-report.md` (`openspec/protocols/apply.md` §7): every `manual` row and every test case labelled
-   `manual` under "Manual checks", with its steps, expected outcome and reason, dangerous checks first. QA
-   performs them after the archive; they are not tasks.
+4. Write `apply-report.md` (`openspec/protocols/apply.md` §7): every `manual` row under "Manual checks", with its
+   steps, expected outcome and reason, dangerous checks first. QA performs them after the archive; they are not
+   tasks.
 5. **E2E stage**, when the change needs it (`openspec/protocols/e2e.md`), once, after the end run of the change's
-   own tests and the quality checks, never after each task: E2E tests for the `e2e` cases (or the listed scenarios
-   on `clarify` and `lean`), run only with `node openspec/tooling/bin/e2e-run.mjs` and only the change's E2E test
-   files, and in UI mode the comparison with the screenshots. When E2E is skipped, every test case labelled `e2e`
-   (alone or with other labels) goes under "Not verified automatically" in `apply-report.md`; accepted cases
-   go there too, with their reasons. Then ask the consent list (`openspec/protocols/apply.md` §8).
+   own tests and the quality checks, never after each task: E2E tests for the scenarios listed in `e2e.md`, run only
+   with `node openspec/tooling/bin/e2e-run.mjs` and only the change's E2E test files, and in UI mode the comparison
+   with the screenshots. When E2E is skipped, every scenario listed for E2E goes under "Not verified automatically"
+   in `apply-report.md`; accepted cases go there too, with their reasons. Then ask the consent list
+   (`openspec/protocols/apply.md` §8).
 6. Run the archive checks yourself:
    `node openspec/tooling/checks/check-traceability.mjs --change <change> --markers`, and when the change has
    `e2e.md`, `node openspec/tooling/checks/check-e2e.mjs --change <change> --mode archive`.
 7. Tell the developer the change is ready to archive (`openspec/protocols/apply.md` §9); the developer
    archives it with `/openspec-archive-change`. The archive gate checks that every task is done, every
-   automated scenario has a marked test, the artifacts pass the kit checks and the test review is done; on
-   the test-case schemas also that `test-cases.md` passes its check and every `automated` case has a test
-   with its case reference; and that the E2E stage is complete (on the test-case schemas `e2e.md` with the
-   E2E decision is required; `Mode: skipped` never blocks). On a change with the kit version stamp it also
-   checks `apply-report.md`: a missing test is accepted only for an entry of "Not verified automatically" with
-   the developer's `Consent:`, and every such entry needs one. No gate asks for a full-suite run. Test cases stay
-   in the archived change; they are not merged into the specs.
+   automated scenario has a marked test, the artifacts pass the kit checks, the test review is done and the
+   E2E stage is complete (`Mode: skipped` never blocks). On a change with the kit version stamp it also checks
+   `apply-report.md`: a missing test is accepted only for an entry of "Not verified automatically" with the
+   developer's `Consent:`, and every such entry needs one. No gate asks for a full-suite run.
 
 ## 7. When something fails
 

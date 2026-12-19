@@ -1,13 +1,15 @@
 // Tests for the kit hooks (run as real processes with Claude Code-shaped stdin) and settings merging.
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, chmodSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { mergeSettings, removeKitHooks, isKitHook } from '../kit/openspec/tooling/lib/settings-merge.mjs';
 import { bashTargets } from '../kit/openspec/tooling/hooks/answers-gate.mjs';
+import { gate as starter, starterMessage } from '../kit/openspec/tooling/hooks/schema-starter.mjs';
+import { cliSkipReason } from './helpers/openspec.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOKS = join(REPO, 'kit', 'openspec', 'tooling', 'hooks');
@@ -363,13 +365,159 @@ describe('answers-gate: rounds of a change under the new planning rules', () => 
     assert.match(r.stderr, /"Main" round has no summary confirmation/);
     assert.match(r.stderr, /Looks correct/);
   });
+});
 
-  // @scenario questions/rounds :: Test-case schema still needs the confirmation
-  test('a change created with 0.6.0 on clarify-qa still needs "Looks correct" on the Main round summary', () => {
-    const root = stampedProject({ schema: 'clarify-qa', clar: OLD_MAIN_ANSWERED, drop: LATER });
-    const r = writeProposal(root);
-    assert.equal(r.code, 2);
-    assert.match(r.stderr, /"Main" round has no summary confirmation/);
-    assert.match(r.stderr, /Looks correct/);
+describe('schema-starter (PreToolUse on Bash)', () => {
+  const bash = (command, cwd = REPO) => starter({ hook_event_name: 'PreToolUse', cwd, tool_name: 'Bash', tool_input: { command } });
+
+  // @scenario workflow/schema-starter :: Unnamed schema is blocked
+  test('openspec new change without a schema is blocked with the depth menu', () => {
+    const message = bash('openspec new change "add-export"');
+    assert.ok(message);
+    assert.match(message, /AskUserQuestion/);
+    assert.match(message, /starter menu/i);
+    for (const level of ['low', 'medium', 'high']) assert.match(message, new RegExp(`^\\s+- \`${level}\``, 'm'), `level ${level} is a choice`);
+    assert.match(message, /dismiss/i);
+    assert.match(message, /free text/i);
+    assert.ok(message.split('\n').length <= 12, 'the block message stays short');
+  });
+
+  // @scenario workflow/schema-starter :: Medium is marked as recommended
+  test('the menu marks medium, and only medium, as recommended', () => {
+    const choices = starterMessage().split('\n').filter((l) => /^\s+- `/.test(l));
+    assert.deepEqual(choices.map((l) => l.match(/`([^`]+)`/)[1]), ['low', 'medium', 'high']);
+    assert.deepEqual(choices.filter((l) => /recommended/i.test(l)).map((l) => l.match(/`([^`]+)`/)[1]), ['medium']);
+  });
+
+  // @scenario workflow/schema-starter :: Only depth levels are offered
+  test('the menu names no schema but clarify, and not lean', () => {
+    const message = starterMessage();
+    assert.deepEqual([...new Set(message.match(/\bclarify[\w-]*/g))], ['clarify']);
+    assert.doesNotMatch(message, /\blean\b/);
+    assert.doesNotMatch(message, /--schema <chosen>/);
+  });
+
+  // @scenario workflow/schema-starter :: Choosing the high level
+  test('after the choice the change is created on clarify and the level is written as the Depth line', () => {
+    const message = starterMessage();
+    assert.match(message, /rerun the same command with `--schema clarify`/);
+    assert.match(message, /`Depth: <level>`/);
+    assert.match(message, /`Depth: high`/);
+    assert.match(message, /clarifications\.md/);
+    assert.equal(bash('openspec new change "add-export" --schema clarify'), null, 'the rerun is not blocked');
+  });
+
+  test('the rerun with --schema clarify creates the change on clarify (real OpenSpec CLI)', (t) => {
+    const skip = cliSkipReason();
+    if (skip) return t.skip(skip);
+    const root = mkdtempSync(join(tmpdir(), 'sdd-kit-high-level-'));
+    mkdirSync(join(root, 'openspec', 'changes', 'archive'), { recursive: true });
+    mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
+    cpSync(join(REPO, 'kit', 'openspec', 'schemas'), join(root, 'openspec', 'schemas'), { recursive: true });
+    writeFileSync(join(root, 'openspec', 'config.yaml'), 'schema: lean\n');
+    execFileSync(process.env.OPENSPEC_BIN || 'openspec', ['new', 'change', 'add-export', '--schema', 'clarify'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, XDG_CONFIG_HOME: join(root, '.xdg'), OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1' },
+    });
+    const meta = readFileSync(join(root, 'openspec', 'changes', 'add-export', '.openspec.yaml'), 'utf8');
+    assert.match(meta, /^schema: clarify$/m);
+  });
+
+  // @scenario workflow/schema-starter :: Unnamed schema through the wrapper is blocked
+  test('the kit wrapper without a schema is blocked with the same message', () => {
+    assert.equal(bash('node openspec/tooling/bin/openspec.mjs new change "add-export"'), starterMessage());
+    assert.equal(bash('cd /tmp/p && node ./openspec/tooling/bin/openspec.mjs new change add-export --description "x"'), starterMessage());
+    assert.equal(bash('openspec new change "add-export"'), starterMessage());
+  });
+
+  // @scenario workflow/schema-starter :: Schema named with a space is not blocked
+  test('--schema <name> is not blocked', () => {
+    assert.equal(bash('openspec new change "add-export" --schema lean'), null);
+    assert.equal(bash('node openspec/tooling/bin/openspec.mjs new change add-export --schema clarify'), null);
+  });
+
+  // @scenario workflow/schema-starter :: Schema named with an equals sign is not blocked
+  test('--schema=<name> is not blocked', () => {
+    assert.equal(bash('openspec new change "add-export" --schema=clarify'), null);
+  });
+
+  // @scenario workflow/schema-starter :: Unknown schema is passed through
+  test('an unknown schema name is left to OpenSpec, which reports it itself', (t) => {
+    assert.equal(bash('openspec new change "add-export" --schema foo'), null);
+    const skip = cliSkipReason();
+    if (skip) return t.skip(`OpenSpec half: ${skip}`);
+    const root = mkdtempSync(join(tmpdir(), 'sdd-kit-unknown-schema-'));
+    mkdirSync(join(root, 'openspec', 'changes', 'archive'), { recursive: true });
+    mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
+    cpSync(join(REPO, 'kit', 'openspec', 'schemas'), join(root, 'openspec', 'schemas'), { recursive: true });
+    writeFileSync(join(root, 'openspec', 'config.yaml'), 'schema: clarify\n');
+    const r = spawnSync(process.env.OPENSPEC_BIN || 'openspec', ['new', 'change', 'add-export', '--schema', 'foo'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, XDG_CONFIG_HOME: join(root, '.xdg'), OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1' },
+    });
+    assert.notEqual(r.status, 0, 'OpenSpec must reject an unknown schema');
+    assert.match(r.stdout + r.stderr, /Schema 'foo' not found/);
+    assert.equal(existsSync(join(root, 'openspec', 'changes', 'add-export')), false, 'no change is created');
+  });
+
+  // @scenario workflow/schema-starter :: Default schema in settings still starts the menu
+  test('a default schema in openspec/config.yaml does not count as a choice', () => {
+    const root = project();
+    assert.match(readFileSync(join(root, 'openspec', 'config.yaml'), 'utf8'), /^schema: clarify$/m);
+    assert.equal(bash('openspec new change "add-export"', root), starterMessage());
+  });
+
+  test('other commands are not blocked', () => {
+    for (const cmd of ['openspec status --change add-export --json', 'openspec list --json', 'ls openspec/changes', 'echo done && openspec new change x --schema clarify', 'openspec new change a --schema clarify; openspec status --change a']) {
+      assert.equal(bash(cmd), null, cmd);
+    }
+    assert.equal(bash('openspec new change a --schema clarify && openspec new change b'), starterMessage(), 'each command is checked on its own');
+    assert.equal(bash('openspec new change a --schema'), starterMessage(), 'a flag without a value names no schema');
+    assert.equal(starter({ cwd: REPO, tool_name: 'Write', tool_input: { file_path: 'x', content: 'openspec new change a' } }), null);
+  });
+});
+
+describe('a change created in a terminal', () => {
+  let skip = false;
+  before(() => {
+    skip = cliSkipReason();
+  });
+
+  // @scenario workflow/schema-starter :: Change created in a terminal
+  test('openspec new change without a schema gets the project default schema', (t) => {
+    if (skip) return t.skip(skip);
+    const root = mkdtempSync(join(tmpdir(), 'sdd-kit-terminal-'));
+    mkdirSync(join(root, 'openspec', 'changes', 'archive'), { recursive: true });
+    mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
+    cpSync(join(REPO, 'kit', 'openspec', 'schemas'), join(root, 'openspec', 'schemas'), { recursive: true });
+    writeFileSync(join(root, 'openspec', 'config.yaml'), 'schema: clarify\n');
+    execFileSync(process.env.OPENSPEC_BIN || 'openspec', ['new', 'change', 'add-export'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, XDG_CONFIG_HOME: join(root, '.xdg'), OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1' },
+    });
+    const meta = readFileSync(join(root, 'openspec', 'changes', 'add-export', '.openspec.yaml'), 'utf8');
+    assert.match(meta, /^schema: clarify$/m);
+  });
+});
+
+describe('schema-starter registration', () => {
+  const matcherOf = (name) => FRAGMENT.hooks.PreToolUse.find((g) => g.hooks.some((h) => h.command.includes(`openspec/tooling/hooks/${name}.mjs`)))?.matcher;
+
+  test('the schema starter is a PreToolUse hook on Bash', () => {
+    assert.equal(matcherOf('schema-starter'), 'Bash');
+  });
+
+  test('the schema starter blocks as a process (exit 2, message on stderr)', () => {
+    const r = spawnSync('node', [join(HOOKS, 'schema-starter.mjs')], {
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: REPO, tool_name: 'Bash', tool_input: { command: 'openspec new change add-export' } }),
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /AskUserQuestion/);
   });
 });

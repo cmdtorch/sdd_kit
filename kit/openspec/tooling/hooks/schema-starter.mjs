@@ -4,7 +4,7 @@
 // Blocks `openspec new change ...` (also through the kit wrapper `node openspec/tooling/bin/openspec.mjs`)
 // when the command names no schema (`--schema <name>` or `--schema=<name>`), and tells the agent to ask
 // the developer the depth level of the questions and create the change on `clarify`. The project's default
-// schema does not count as a choice; any named schema, known or not (a test-case schema too), is passed
+// schema does not count as a choice; any named schema, known or not, is passed
 // through to OpenSpec. Commands run in a terminal are not affected.
 import { runHook, block } from '../lib/hook-io.mjs';
 import { isMain } from '../lib/report.mjs';

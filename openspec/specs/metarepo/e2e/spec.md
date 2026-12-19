@@ -6,15 +6,15 @@ Defines the E2E stage and the start check in a meta-repository whose clones toge
 ## Requirements
 
 ### Requirement: The E2E question for changes that touch the web interface
-In a meta-repository the clones together count as one web application for the E2E stage. The meta-repository protocol `openspec/protocols/metarepo.md` SHALL tell the agent to ask the E2E question (Main round on the clarify family, before the first task on `lean`) only when the change touches the web interface, and otherwise to record the stage as skipped with the reason that the change does not touch the web interface.
+In a meta-repository the clones together count as one web application for the E2E stage. The meta-repository protocol `openspec/protocols/metarepo.md` SHALL tell the agent to ask the E2E question (Main round on `clarify`, before the first task on `lean`) only when the change touches the web interface, and otherwise to record the stage as skipped with the reason that the change does not touch the web interface.
 
 #### Scenario: Protocol asks only for interface changes
 - **GIVEN** the installed kit
 - **WHEN** `openspec/protocols/metarepo.md` is read
-- **THEN** it says that the E2E question is asked only for a change that touches the web interface, in the Main round on the clarify family and before the first task on `lean`
+- **THEN** it says that the E2E question is asked only for a change that touches the web interface, in the Main round on `clarify` and before the first task on `lean`
 
 #### Scenario: Skipped stage without interface passes
-- **GIVEN** a meta-repository `clarify-ai-qa` change whose stage record says `Mode: skipped` with the note that the change does not touch the web interface, and no case labelled `e2e`
+- **GIVEN** a meta-repository `clarify` change whose stage record says `Mode: skipped` with the note that the change does not touch the web interface, and no scenario listed for E2E
 - **WHEN** `check-e2e --mode archive` runs on the change
 - **THEN** it reports no error
 
@@ -52,7 +52,7 @@ In a meta-repository change a plan row MAY have the level `e2e`. Such a row SHAL
 - **THEN** it reports an unknown level `e2e`
 
 ### Requirement: E2E tests live in the root and prove the whole application
-In a meta-repository the E2E test folder named in the stage record SHALL be a folder of the root. An E2E test of the stage SHALL prove the `e2e` rows, the listed scenarios and the `e2e` cases whatever repository the plan names, and SHALL NOT close a `unit` or `integration` row. Playwright tests outside that folder, such as tests in the frontend clone, SHALL NOT count as E2E tests of the stage; they count only as marked tests of their clone.
+In a meta-repository the E2E test folder named in the stage record SHALL be a folder of the root. An E2E test of the stage SHALL prove the `e2e` rows and the listed scenarios whatever repository the plan names, and SHALL NOT close a `unit` or `integration` row. Playwright tests outside that folder, such as tests in the frontend clone, SHALL NOT count as E2E tests of the stage; they count only as marked tests of their clone.
 
 #### Scenario: Root E2E test proves a frontend scenario
 - **GIVEN** the stage record names the test folder `e2e/` of the root, and a test there references "Empty phone shows a hint" with a passed recorded run

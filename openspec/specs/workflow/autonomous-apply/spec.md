@@ -7,7 +7,7 @@ Lets a change on a kit schema go from the end of planning to ready-to-archive wi
 ## Requirements
 
 ### Requirement: Implementation runs without the developer after planning
-On every kit schema (`clarify`, `lean`, `clarify-ai-qa`, `clarify-qa`), once the planning artifacts are complete the agent SHALL carry out the implementation, the tests, the test review, the run of the change's own tests and the E2E stage without asking the developer anything, except at the stops listed in "Stops that remain".
+On both kit schemas (`clarify` and `lean`), once the planning artifacts are complete the agent SHALL carry out the implementation, the tests, the test review, the run of the change's own tests and the E2E stage without asking the developer anything, except at the stops listed in "Stops that remain".
 
 #### Scenario: Planning complete, nothing blocks
 - **WHEN** the developer starts apply on a change whose planning artifacts are complete and no stop occurs

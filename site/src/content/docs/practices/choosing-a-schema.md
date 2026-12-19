@@ -9,7 +9,10 @@ A schema is the workflow a change follows. Name it when you start the change, or
 |---|---|---|
 | `clarify` (default) | features, anything a client described | Main and Technical |
 | `lean` | small, clear changes | none |
-| `clarify-ai-qa`, `clarify-qa` (beta) | features that need Gherkin test cases before the design | as `clarify` |
+
+The kit has these two schemas only. The test-case schemas `clarify-ai-qa` and `clarify-qa` were removed in 0.12.0:
+`update` stops while an open change still uses one. Archive that change first, or switch it to `clarify` and delete
+its `test-cases.md`.
 
 ## When in doubt, use `clarify`
 
@@ -21,7 +24,7 @@ If the agent would have to guess on `lean`, it stops and suggests `clarify`.
 /openspec-new-change fix-rounding --schema lean
 ```
 
-Tests, markers and the archive gate are the same on every schema.
+Tests, markers and the archive gate are the same on both schemas.
 
 ## The depth level
 

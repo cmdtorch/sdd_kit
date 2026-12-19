@@ -1,4 +1,4 @@
-// Kit schemas (`clarify`, `lean`, `clarify-ai-qa`, `clarify-qa`): valid for the pinned CLI, expected dependency graph,
+// Kit schemas (`clarify`, `lean`): valid for the pinned CLI, expected dependency graph,
 // upstream `spec-driven` instructions and templates kept verbatim (kit text is only appended).
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,19 +32,7 @@ const EXPECTED_GRAPH = {
     tasks: ['specs', 'verification-plan'],
   },
 };
-const TEST_CASE_GRAPH = {
-  clarifications: [],
-  proposal: ['clarifications'],
-  specs: ['proposal'],
-  'test-cases': ['specs'],
-  design: ['proposal', 'test-cases'],
-  'verification-plan': ['specs', 'design'],
-  tasks: ['specs', 'design', 'verification-plan'],
-};
-EXPECTED_GRAPH['clarify-ai-qa'] = TEST_CASE_GRAPH;
-EXPECTED_GRAPH['clarify-qa'] = TEST_CASE_GRAPH;
-const TEST_CASE_SCHEMAS = ['clarify-ai-qa', 'clarify-qa'];
-const CHANGE_OF = { clarify: 'c1', lean: 'l1', 'clarify-ai-qa': 'a1', 'clarify-qa': 'q1' };
+const CHANGE_OF = { clarify: 'c1', lean: 'l1' };
 const schemaDoc = (schema) => parseYaml(readFileSync(join(SCHEMAS, schema, 'schema.yaml'), 'utf8')).value;
 const UPSTREAM_ARTIFACTS = ['proposal', 'specs', 'design', 'tasks'];
 
@@ -141,102 +129,52 @@ describe('kit schemas against the pinned OpenSpec CLI', { skip: cliSkipReason() 
   }
 });
 
-describe('test-case schemas: files (no CLI needed)', () => {
-  // @scenario workflow/test-case-schemas :: Same artifacts in both schemas
-  test('clarify-ai-qa and clarify-qa list the same artifacts in the stage order', () => {
-    const expected = ['clarifications', 'proposal', 'specs', 'test-cases', 'design', 'verification-plan', 'tasks'];
-    for (const schema of TEST_CASE_SCHEMAS) {
-      assert.deepEqual(schemaDoc(schema).artifacts.map((a) => a.id), expected, schema);
-    }
-  });
-
-  test('test-cases artifact requires the specs and the design requires the test cases', () => {
-    for (const schema of TEST_CASE_SCHEMAS) {
-      const byId = Object.fromEntries(schemaDoc(schema).artifacts.map((a) => [a.id, a]));
-      assert.equal(byId['test-cases'].generates, 'test-cases.md', schema);
-      assert.deepEqual(byId['test-cases'].requires, ['specs'], schema);
-      assert.deepEqual(byId.design.requires, ['proposal', 'test-cases'], schema);
-    }
-  });
-
-  // Artifacts where the test-case schemas append their test-case additions after clarify's text, which
-  // they keep verbatim as a prefix (as the kit appends KIT RULES to upstream text).
-  const EXTENDED = new Set(['verification-plan']);
-
-  test('artifacts shared with clarify keep identical instructions and templates (D2)', () => {
-    const clarify = Object.fromEntries(schemaDoc('clarify').artifacts.map((a) => [a.id, a]));
-    for (const schema of TEST_CASE_SCHEMAS) {
-      for (const a of schemaDoc(schema).artifacts) {
-        const base = clarify[a.id];
-        if (!base) continue;
-        assert.equal(a.template, base.template, `${schema}.${a.id} template name differs from clarify`);
-        const tpl = readFileSync(join(SCHEMAS, schema, 'templates', a.template), 'utf8');
-        const baseTpl = readFileSync(join(SCHEMAS, 'clarify', 'templates', base.template), 'utf8');
-        if (EXTENDED.has(a.id)) {
-          assert.ok(a.instruction.startsWith(base.instruction), `${schema}.${a.id} instruction does not start with clarify's verbatim`);
-          assert.ok(tpl.startsWith(baseTpl), `${schema}/templates/${a.template} does not start with clarify's verbatim`);
-          continue;
-        }
-        assert.equal(a.instruction, base.instruction, `${schema}.${a.id} instruction differs from clarify`);
-        assert.equal(tpl, baseTpl, `${schema}/templates/${a.template} differs from clarify`);
+describe('kit texts name only clarify and lean (no CLI needed)', () => {
+  // The protocols, the schemas with their templates, the config fragment and the agents describe the two kit
+  // schemas only: no removed test-case schema, no test-cases file, no case reference, no test-case reviewer.
+  const REMOVED = /clarify-ai-qa|clarify-qa|test-cases|test cases?\b|test-case|@case\b|QA reviewer/i;
+  // Upstream `spec-driven` text the kit keeps verbatim: "each scenario is a potential test case".
+  const UPSTREAM_LINE = /Specs should be testable - each scenario is a potential test case\./;
+  const files = () => {
+    const out = [];
+    const walk = (dir, rel) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(join(dir, e.name), r);
+        else out.push([r, join(dir, e.name)]);
       }
+    };
+    walk(join(KIT_OPENSPEC, 'protocols'), 'protocols');
+    for (const schema of ['clarify', 'lean']) walk(join(SCHEMAS, schema), `schemas/${schema}`);
+    walk(join(REPO, 'kit', 'claude', 'agents'), 'agents');
+    out.push(['config-fragment.yaml', join(REPO, 'kit', 'config-fragment.yaml')]);
+    return out;
+  };
+
+  test('the files of the removed test-case schemas are gone from the kit', () => {
+    for (const rel of ['openspec/schemas/clarify-ai-qa', 'openspec/schemas/clarify-qa', 'openspec/protocols/test-cases.md',
+      'openspec/protocols/review-test-cases.md', 'claude/agents/test-cases-reviewer.md',
+      'openspec/tooling/checks/check-test-cases.mjs', 'openspec/tooling/lib/test-cases.mjs']) {
+      assert.equal(existsSync(join(REPO, 'kit', rel)), false, `kit/${rel} still exists`);
     }
   });
 
-  test('the verification plan of the test-case schemas adds the "Test case coverage" table (D9)', () => {
-    const clarifyPlan = schemaDoc('clarify').artifacts.find((a) => a.id === 'verification-plan');
-    for (const schema of TEST_CASE_SCHEMAS) {
-      const plan = schemaDoc(schema).artifacts.find((a) => a.id === 'verification-plan');
-      const added = plan.instruction.slice(clarifyPlan.instruction.length);
-      assert.match(added, /Test case\s+coverage/, schema);
-      assert.match(added, /`automated` names its level: unit,\s+integration or both/, schema);
-      const tpl = readFileSync(join(SCHEMAS, schema, 'templates', plan.template), 'utf8');
-      assert.match(tpl, /\n## Test case coverage\n\n\| Capability \| Scenario \| Case \| Labels \| Level \|\n/, schema);
+  test('no protocol, schema, template, agent or the config fragment names the removed test-case schemas', () => {
+    const found = [];
+    for (const [rel, path] of files()) {
+      readFileSync(path, 'utf8').replace(UPSTREAM_LINE, '').split('\n').forEach((line, i) => {
+        if (REMOVED.test(line)) found.push(`${rel}:${i + 1}: ${line.trim()}`);
+      });
     }
-    assert.doesNotMatch(readFileSync(join(SCHEMAS, 'clarify', 'templates', clarifyPlan.template), 'utf8'), /Test case coverage/);
+    assert.deepEqual(found, []);
   });
 
-  test('only clarify-qa hands the test cases over to a human QA', () => {
-    const tc = (schema) => schemaDoc(schema).artifacts.find((a) => a.id === 'test-cases').instruction;
-    assert.match(tc('clarify-qa'), /Handed over to QA/);
-    assert.doesNotMatch(tc('clarify-ai-qa'), /Handed over to QA/);
-    for (const schema of TEST_CASE_SCHEMAS) assert.match(tc(schema), /test-cases-reviewer/, schema);
-  });
-});
-
-describe('test-case schemas against the pinned OpenSpec CLI', { skip: cliSkipReason() }, () => {
-  let project;
-  const ids = (change) => openspecJson(project, ['status', '--change', change]).artifacts.map((a) => a.id);
-
-  before(() => {
-    project = makeProject(Object.fromEntries(Object.keys(EXPECTED_GRAPH).map((s) => [s, join(SCHEMAS, s)])));
-  });
-
-  // @scenario workflow/test-case-schemas :: Test cases come after the specs
-  test('on clarify-qa with specs written, test-cases is ready and the design is blocked by it', () => {
-    openspecJson(project, ['new', 'change', 'tc-order', '--schema', 'clarify-qa']);
-    const dir = join(project, 'openspec', 'changes', 'tc-order');
-    writeFileSync(join(dir, 'clarifications.md'), '# Clarifications\n');
-    writeFileSync(join(dir, 'proposal.md'), '## Why\n');
-    mkdirSync(join(dir, 'specs', 'inventory', 'sale-export'), { recursive: true });
-    writeFileSync(join(dir, 'specs', 'inventory', 'sale-export', 'spec.md'), '## ADDED Requirements\n');
-    const status = Object.fromEntries(openspecJson(project, ['status', '--change', 'tc-order']).artifacts.map((a) => [a.id, a]));
-    assert.equal(status.specs.status, 'done');
-    assert.equal(status['test-cases'].status, 'ready');
-    assert.equal(status.design.status, 'blocked');
-    assert.ok(status.design.requires.includes('test-cases'));
-  });
-
-  // @scenario workflow/test-case-schemas :: Clarify has no test-cases artifact
-  test('a new clarify change has the clarify artifacts and no test-cases artifact', () => {
-    openspecJson(project, ['new', 'change', 'plain-clarify', '--schema', 'clarify']);
-    assert.deepEqual(ids('plain-clarify'), ['clarifications', 'proposal', 'specs', 'design', 'verification-plan', 'tasks']);
-  });
-
-  // @scenario workflow/test-case-schemas :: Lean has no test-cases artifact
-  test('a new lean change has the lean artifacts and no test-cases artifact', () => {
-    openspecJson(project, ['new', 'change', 'plain-lean', '--schema', 'lean']);
-    assert.deepEqual(ids('plain-lean'), ['proposal', 'specs', 'verification-plan', 'tasks']);
+  test('the protocols that list the kit schemas name clarify and lean only', () => {
+    for (const name of ['apply.md', 'e2e.md', 'subagents.md', 'testing.md', 'ui-inventory.md']) {
+      const text = readFileSync(join(KIT_OPENSPEC, 'protocols', name), 'utf8').replace(/\s+/g, ' ');
+      assert.match(text, /`clarify` and `lean` schemas/, name);
+      assert.doesNotMatch(text, /four kit schemas/, name);
+    }
   });
 });
 
@@ -508,10 +446,10 @@ describe('plan lines and group size are not checked (processes on temp projects)
 
 // --- Planning protocol pointers (change streamline-planning, design D-5): the clarify and lean instructions, the
 // clarifications template and the kit block of config.yaml point to planning.md for changes stamped 0.6.0 or later
-// and keep the present rules for earlier changes and the test-case schemas. ---------------------------------------
+// and keep the present rules for earlier changes. -----------------------------------------------------------------
 
 describe('planning protocol pointers (no CLI needed)', () => {
-  const POINTER = /on a change on `clarify` or `lean` stamped with kit version 0\.6\.0 or later \(`x-sdd-kit` in its `\.openspec\.yaml`\), follow `openspec\/protocols\/planning\.md` first; where it differs from these rules, it applies\. Earlier changes and the `clarify-ai-qa` and `clarify-qa` schemas keep these rules/;
+  const POINTER = /on a change on `clarify` or `lean` stamped with kit version 0\.6\.0 or later \(`x-sdd-kit` in its `\.openspec\.yaml`\), follow `openspec\/protocols\/planning\.md` first; where it differs from these rules, it applies\. Earlier changes keep these rules/;
 
   test('every artifact instruction of clarify and lean after the clarifications points to planning.md', () => {
     for (const schema of ['clarify', 'lean']) {
@@ -536,11 +474,9 @@ describe('planning protocol pointers (no CLI needed)', () => {
   });
 
   test('the clarifications template explains both depth names and points to planning.md', () => {
-    for (const schema of ['clarify', ...TEST_CASE_SCHEMAS]) {
-      const tpl = readFileSync(join(SCHEMAS, schema, 'templates', 'clarifications.md'), 'utf8');
-      assert.match(flatText(tpl), /On `clarify` stamped 0\.6\.0 or later \(openspec\/protocols\/planning\.md\): `Depth: low`, `medium` or `high` \(the level chosen in the starter menu, otherwise `medium`\), an `Answer mode:` line, the rounds Main and Technical without a summary confirmation\. Earlier changes and the test-case schemas: `Minimal`, `Standard` or `Comprehensive`/, schema);
-      assert.match(tpl, /^Depth: Comprehensive$/m, schema);
-    }
+    const tpl = readFileSync(join(SCHEMAS, 'clarify', 'templates', 'clarifications.md'), 'utf8');
+    assert.match(flatText(tpl), /On `clarify` stamped 0\.6\.0 or later \(openspec\/protocols\/planning\.md\): `Depth: low`, `medium` or `high` \(the level chosen in the starter menu, otherwise `medium`\), an `Answer mode:` line, the rounds Main and Technical without a summary confirmation\. Earlier changes: `Minimal`, `Standard` or `Comprehensive`/);
+    assert.match(tpl, /^Depth: Comprehensive$/m);
   });
 
   test('the kit block of config.yaml points to planning.md and keeps the earlier depth default', () => {

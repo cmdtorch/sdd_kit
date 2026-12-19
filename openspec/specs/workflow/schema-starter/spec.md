@@ -24,7 +24,7 @@ When the agent in Claude Code runs `openspec new change`, directly or through th
 - **THEN** the command is not blocked by the starter
 
 #### Scenario: Schema named with an equals sign is not blocked
-- **WHEN** the agent runs `openspec new change "add-export" --schema=clarify-qa`
+- **WHEN** the agent runs `openspec new change "add-export" --schema=clarify`
 - **THEN** the command is not blocked by the starter
 
 #### Scenario: Unknown schema is passed through
@@ -63,7 +63,7 @@ The starter SHALL act only on commands the agent runs in Claude Code. A change t
 - **THEN** the change is created on the `clarify` schema without any menu
 
 ### Requirement: The menu asks the depth level
-The starter menu SHALL ask one question, the depth level of the questions, with exactly three choices: `low`, `medium` and `high`, `medium` marked as recommended. The change SHALL then be created on the `clarify` schema, and its clarifications file records the chosen level. The menu SHALL NOT offer `clarify-ai-qa`, `clarify-qa` or `lean`.
+The starter menu SHALL ask one question, the depth level of the questions, with exactly three choices: `low`, `medium` and `high`, `medium` marked as recommended. The change SHALL then be created on the `clarify` schema, and its clarifications file records the chosen level. The menu SHALL NOT offer `lean`.
 
 #### Scenario: Choosing the high level
 - **GIVEN** the starter menu is shown for "add-export"
@@ -76,11 +76,4 @@ The starter menu SHALL ask one question, the depth level of the questions, with 
 
 #### Scenario: Only depth levels are offered
 - **WHEN** the starter block message lists the menu choices
-- **THEN** it names neither `clarify-ai-qa` nor `clarify-qa` nor `lean` as a choice
-
-### Requirement: A test-case schema can still be named in the command
-A change created with `--schema clarify-ai-qa` or `--schema clarify-qa` SHALL be created on that schema without the menu and follow that schema's rules; no depth level is asked for it.
-
-#### Scenario: Test-case schema named explicitly
-- **WHEN** the agent runs `openspec new change "add-export" --schema clarify-qa`
-- **THEN** the change is created on `clarify-qa` and the developer is not asked a depth level
+- **THEN** it does not name `lean` as a choice

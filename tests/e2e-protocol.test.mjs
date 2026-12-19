@@ -42,7 +42,8 @@ describe('e2e protocol: only the change\'s E2E test files run', () => {
   test('e2e-run.mjs runs only the change\'s E2E test files, which it selects itself, and never the whole E2E test folder', () => {
     const s = section(7, 'Running the tests');
     assert.match(s, /`e2e-run\.mjs` runs only the change's E2E test files, which it selects itself, and never the whole E2E test folder, so the tests of other changes do not run/);
-    assert.match(s, /the files of the `Tests:` folder that hold a test referencing a case or scenario of the change \(an `@case` of its `e2e` cases or an `@scenario` of its listed scenarios\)/);
+    assert.match(s, /It selects the files of the `Tests:` folder that hold an `@scenario` reference to a scenario the change lists for E2E/);
+    assert.doesNotMatch(s, /@case|`e2e` cases/);
     assert.match(s, /Files or a title after `--` only narrow a run while failing tests are fixed \(§8\)/);
     // the agent no longer lists the files itself
     assert.doesNotMatch(s, /Every run passes the change's E2E test files after `--`/);
@@ -78,5 +79,67 @@ describe('e2e protocol: reruns while tests are fixed', () => {
     assert.doesNotMatch(s, /full run/);
     // the section on running the tests no longer lets a single rerun stand in for the run that proves the stage
     assert.doesNotMatch(section(7, 'Running the tests'), /A rerun of only the fixed test is enough/);
+  });
+});
+
+describe('e2e protocol: the stage works from the scenarios listed in e2e.md', () => {
+  test('the stage applies to clarify and lean only, optional on both', () => {
+    const intro = flat(RAW.split('\n## 1. ')[0]);
+    assert.match(intro, /Applies to changes on the `clarify` and `lean` schemas that need E2E/);
+    assert.match(intro, /\| `clarify` \| optional: the Main round E2E question switches it on; no `e2e\.md` means no E2E \|/);
+    assert.match(intro, /\| `lean` \| optional: the AI asks before the implementation; no `e2e\.md` means no E2E \|/);
+    assert.doesNotMatch(RAW, /clarify-ai-qa|clarify-qa|test-cases|@case|labelled `e2e`/);
+  });
+
+  // @scenario e2e/stage :: Accepted case names a listed scenario
+  test('an accepted case is a scenario listed under ## Scenarios that ## Accepted cases names with a reason', () => {
+    assert.match(section(2, 'The stage record `e2e\\.md`'), /\| `## Accepted cases` \| `- <capability-path> :: <Scenario name> — <reason>`, a scenario listed under `## Scenarios` \(§8\) \|/);
+  });
+
+  // @scenario e2e/stage :: Skipped E2E lists the e2e cases for QA
+  test('a skip puts every scenario listed for E2E under "Not verified automatically"', () => {
+    const s = section(11, 'Skipping E2E');
+    assert.match(s, /put every scenario listed for E2E in `e2e\.md` under "Not verified automatically" in `apply-report\.md` \(§12\): at the end of the implementation, or at the end of the stage when E2E is skipped during it/);
+    assert.match(s, /tell the developer that E2E was skipped/);
+  });
+
+  // @scenario e2e/stage :: Skip before the stage lists the listed scenarios for QA
+  test('a skip before the stage lists the scenarios for QA at the end of the implementation and says E2E was skipped', () => {
+    const s = section(11, 'Skipping E2E');
+    assert.match(s, /set `Mode: skipped`/);
+    assert.match(s, /tell the developer that E2E was skipped/);
+    assert.match(s, /put every scenario listed for E2E in `e2e\.md` under "Not verified automatically" in `apply-report\.md` \(§12\): at the end of the implementation/);
+    assert.match(section(12, 'The report for QA'), /At the end of the stage \(or of the implementation, when E2E is skipped\) update `apply-report\.md`/);
+    assert.match(section(12, 'The report for QA'), /when E2E is skipped, every scenario listed for E2E goes there too/);
+  });
+
+  // @scenario e2e/stage :: Developer skips E2E on purpose
+  test('a skip on purpose sets Mode: skipped, writes no E2E test and tells the developer', () => {
+    const s = section(11, 'Skipping E2E');
+    assert.match(s, /^ ?When the change does not need E2E, the developer skips it on purpose, or Playwright is not allowed:/);
+    assert.match(s, /write no E2E test, set `Mode: skipped`/);
+    assert.match(s, /`Note: skipped on purpose by the developer`/);
+    assert.match(s, /tell the developer that E2E was skipped/);
+  });
+});
+
+describe('e2e protocol: each change decides whether it needs E2E', () => {
+  const QUESTIONS = flat(readFileSync(join(REPO, 'kit', 'openspec', 'protocols', 'questions.md'), 'utf8'));
+  const schema = (name) => flat(readFileSync(join(REPO, 'kit', 'openspec', 'schemas', name, 'schema.yaml'), 'utf8'));
+
+  // @scenario e2e/stage :: Web change in a monorepo gets the E2E question
+  test('the Main round of clarify asks a web application in a monorepo whether it needs E2E and against which backend', () => {
+    assert.match(QUESTIONS, /\| Main \| `proposal\.md` \| [^|]*on a web application in a monorepo, whether the change needs E2E and against which backend \|/);
+    assert.match(QUESTIONS, /On a web application in a monorepo the Main round also asks whether the change needs E2E tests through the web interface and against which backend/);
+    assert.match(schema('clarify'), /Write `## Main round` with questions per the protocol [^]*?For a web application in a monorepo, also ask whether the change needs E2E and against which backend \(`openspec\/protocols\/e2e\.md` section 1\)/);
+    const s = section(1, 'Does the change need E2E\\?');
+    assert.match(s, /\*\*`clarify`\.\*\* The Main round asks it \(`openspec\/protocols\/questions\.md` §3\), one question with the backend choice in its options/);
+    assert.match(s, /Ask it on every change of a web application in a monorepo/);
+  });
+
+  // @scenario e2e/stage :: Lean change is asked before the implementation
+  test('on lean the AI asks before the first task whether the change needs E2E and records the answer in e2e.md', () => {
+    assert.match(schema('lean'), /E2E: before the first task ask the developer whether the change needs E2E \(a web application in a monorepo only\) and against which backend, and record the answer in `e2e\.md`/);
+    assert.match(section(1, 'Does the change need E2E\\?'), /\*\*`lean`\.\*\* There are no question rounds: before the first task ask the developer the same question and record the answer in `e2e\.md` at once \(§2\)/);
   });
 });

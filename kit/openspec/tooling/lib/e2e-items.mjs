@@ -1,15 +1,12 @@
 // sdd-kit: managed file. Do not edit; local changes are overwritten on kit update.
 // The items of a change that need an E2E test (openspec/protocols/e2e.md), shared by check-e2e (the archive
-// coverage) and e2e-run.mjs (the selection of the change's test files):
-//   on clarify-ai-qa / clarify-qa the test cases labelled `e2e` (test-cases.md);
-//   on clarify / lean the scenarios under "## Scenarios" of e2e.md that exist in the change's delta specs;
-//   in a meta-repository also every plan row with the level `e2e` (verification-plan.md).
-// And the files of the E2E test folder that reference one of them (@case / @scenario, lib/markers.mjs: git
-// listing and openspec/markers-ignore respected).
-import { collectCaseRefs, collectMarkers } from './markers.mjs';
-import { parseTestCases, TEST_CASES_FILE } from './test-cases.mjs';
+// coverage) and e2e-run.mjs (the selection of the change's test files): the scenarios under "## Scenarios" of
+// e2e.md that exist in the change's delta specs, and in a meta-repository also every plan row with the level `e2e`
+// (verification-plan.md). And the files of the E2E test folder that reference one of them by @scenario
+// (lib/markers.mjs: git listing and openspec/markers-ignore respected).
+import { collectMarkers } from './markers.mjs';
 import { loadChangeDeltas, changeScenarios } from './spec-parser.mjs';
-import { changeDir, readChangeFile, hasTestCases } from './project.mjs';
+import { changeDir, readChangeFile } from './project.mjs';
 import { parsePlan, E2E_LEVEL } from './plan.mjs';
 import { followsMetarepo } from './clones.mjs';
 
@@ -29,73 +26,55 @@ export function e2ePlanRows(root, change) {
 
 /**
  * The items of the change that need an E2E test. `record`: the parsed e2e.md (lib/e2e-record.mjs).
- * Returns { items: [{kind: 'case'|'scenario', capability, name, label}], unknown: [listed scenarios of
- * "## Scenarios" that are not scenarios of the delta specs (clarify / lean)] }.
+ * Returns { items: [{capability, name, label}], unknown: [listed scenarios of "## Scenarios" that are not
+ * scenarios of the delta specs] }.
  */
-export function e2eItems(root, change, record, schema) {
+export function e2eItems(root, change, record) {
   const items = [];
   const unknown = [];
-  if (hasTestCases(schema)) {
-    const content = readChangeFile(root, change, TEST_CASES_FILE);
-    if (content !== null) {
-      for (const c of parseTestCases(content).capabilities) {
-        for (const s of c.scenarios) {
-          for (const k of s.cases) {
-            if ((k.labels || []).includes('e2e')) items.push({ kind: 'case', capability: c.name, name: k.name, label: `E2E case "${k.name}" (${c.name})` });
-          }
-        }
-      }
+  const known = new Set(changeScenarios(loadChangeDeltas(root, changeDir(root, change))).map((s) => `${s.capability}\0${s.scenario}`));
+  const add = (capability, name) => items.push({ capability, name, label: `E2E scenario "${name}" (${capability})` });
+  for (const s of record.scenarios) {
+    if (!known.has(`${s.capability}\0${s.scenario}`)) {
+      unknown.push(s);
+      continue;
     }
-  } else {
-    const known = new Set(changeScenarios(loadChangeDeltas(root, changeDir(root, change))).map((s) => `${s.capability}\0${s.scenario}`));
-    for (const s of record.scenarios) {
-      if (!known.has(`${s.capability}\0${s.scenario}`)) {
-        unknown.push(s);
-        continue;
-      }
-      items.push({ kind: 'scenario', capability: s.capability, name: s.scenario, label: `E2E scenario "${s.scenario}" (${s.capability})` });
-    }
+    add(s.capability, s.scenario);
   }
   // meta-repository: `e2e` plan rows count like listed scenarios
   for (const row of e2ePlanRows(root, change)) {
-    if (items.some((i) => i.kind === 'scenario' && i.capability === row.capability && i.name === row.scenario)) continue;
-    items.push({ kind: 'scenario', capability: row.capability, name: row.scenario, label: `E2E scenario "${row.scenario}" (${row.capability})` });
+    if (items.some((i) => i.capability === row.capability && i.name === row.scenario)) continue;
+    add(row.capability, row.scenario);
   }
   return { items, unknown };
 }
 
-/** The reference keyword of an item: `@case` or `@scenario`. */
-export const refKeyword = (kind) => (kind === 'case' ? '@case' : '@scenario');
+/** The reference to write above an E2E test of `item`. */
+export const itemReference = (item) => `@scenario ${item.capability} :: ${item.name}`;
 
 /**
- * The references in the E2E test folder `folder` (project-relative, normalized), by kind, read once:
- * { case: Map<key, Set<file>>, scenario: Map<key, Set<file>> } with key `capability\0name`.
+ * The @scenario references in the E2E test folder `folder` (project-relative, normalized), read once on first use:
+ * Map<key, Set<file>> with key `capability\0name`.
  */
 export function folderRefs(root, folder) {
-  const index = (found) => {
-    const map = new Map();
-    for (const [capability, name, file] of found) {
-      const k = `${capability}\0${name}`;
-      if (!map.has(k)) map.set(k, new Set());
-      map.get(k).add(file);
-    }
-    return map;
-  };
-  let cases = null;
-  let scenarios = null;
+  let map = null;
   return {
-    get case() {
-      return (cases ??= index(collectCaseRefs(root, { under: folder }).map((m) => [m.capability, m.name, m.file])));
-    },
     get scenario() {
-      return (scenarios ??= index(collectMarkers(root, { under: folder }).map((m) => [m.capability, m.scenario, m.file])));
+      if (map) return map;
+      map = new Map();
+      for (const m of collectMarkers(root, { under: folder })) {
+        const k = `${m.capability}\0${m.scenario}`;
+        if (!map.has(k)) map.set(k, new Set());
+        map.get(k).add(m.file);
+      }
+      return map;
     },
   };
 }
 
 /** The files (project-relative) of the folder that reference `item`, given folderRefs. */
 export function filesOfItem(refs, item) {
-  return [...(refs[item.kind].get(`${item.capability}\0${item.name}`) ?? [])];
+  return [...(refs.scenario.get(`${item.capability}\0${item.name}`) ?? [])];
 }
 
 /**

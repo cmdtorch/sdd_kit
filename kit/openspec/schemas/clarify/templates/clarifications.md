@@ -2,8 +2,8 @@
 
 <!-- On `clarify` stamped 0.6.0 or later (openspec/protocols/planning.md): `Depth: low`, `medium` or `high`
      (the level chosen in the starter menu, otherwise `medium`), an `Answer mode:` line, the rounds Main and
-     Technical without a summary confirmation. Earlier changes and the test-case schemas: `Minimal`, `Standard`
-     or `Comprehensive` (openspec/protocols/questions.md). -->
+     Technical without a summary confirmation. Earlier changes: `Minimal`, `Standard` or `Comprehensive`
+     (openspec/protocols/questions.md). -->
 Depth: Comprehensive
 
 ## Sources

@@ -145,7 +145,7 @@ Once a pull of this session has reported a question as not written, the new-answ
 - **THEN** the notice names Q3 of `add-export` again
 
 ### Requirement: Rounds and confirmations after a pull
-A pulled answer SHALL count as an answer of its round like any other. On a change that keeps the summary confirmation (stamped below 0.6.0, unstamped, or on `clarify-ai-qa` or `clarify-qa`), a pull that changes a non-blank answer in a round confirmed with `Looks correct` SHALL reset that summary answer to blank. After a pull the agent SHALL analyse the answers, add follow-ups to the same round, and go on with planning as after the developer's answers.
+A pulled answer SHALL count as an answer of its round like any other. On a change that keeps the summary confirmation (stamped below 0.6.0 or unstamped), a pull that changes a non-blank answer in a round confirmed with `Looks correct` SHALL reset that summary answer to blank. After a pull the agent SHALL analyse the answers, add follow-ups to the same round, and go on with planning as after the developer's answers.
 
 #### Scenario: Pull closes the Main round
 - **GIVEN** a change stamped 0.10.0 on `clarify` whose Main round waits only for question 3, which is on a link

@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 // sdd-kit: managed file. Do not edit; local changes are overwritten on kit update.
 // check-ui — UI screenshots and the UI inventory of a change (openspec/protocols/ui-inventory.md), on all
-// kit schemas (clarify, clarify-ai-qa, clarify-qa, lean).
+// kit schemas (clarify, lean).
 //
 // Always: every file in sources/ui/ is an accepted screenshot (.png .jpg .jpeg .webp, any case) or the
 //   notes file screens.md; no subfolders; hidden files (.DS_Store) are ignored. The rest runs only in UI mode (at least one screenshot); with
 //   every screenshot deleted the inventory is ignored.
 // Stage `base` (before any artifact after the questions): ui-inventory.md exists; every screenshot is
-//   registered as [U<n>] (clarify family: "## Sources" of clarifications.md; lean: the inventory's
+//   registered as [U<n>] (clarify: "## Sources" of clarifications.md; lean: the inventory's
 //   screenshots table); the inventory lists every screenshot with a matching SHA-256 fingerprint and no
-//   deleted one; screens, variants and decisions are well formed; on the clarify family every decision
+//   deleted one; screens, variants and decisions are well formed; on the clarify every decision
 //   cites its source (in scope: [desc], [D<n>] or an answered [Q<n>]; out of scope, decoration, mock: an
 //   answered [Q<n>] of a confirmed round; existing: nothing); `[U<n>] <element>` citations in the planning
 //   artifacts name an element shown on that screenshot; a lean proposal names every element.
 // Later stages; each runs the checks of the stages before it (uiStageFor maps an artifact to its stage):
 //   design  — every `in scope` / `mock` element names scenarios `<capability-path> :: <Scenario name>` that
 //             exist in the change's delta specs (ADDED / MODIFIED requirements).
-//   plan    — schemas with a design (clarify family): design.md has a "## Screens" table (Screen, Pages and
+//   plan    — schemas with a design (clarify): design.md has a "## Screens" table (Screen, Pages and
 //             components) with a row for every screen that has an `in scope` / `mock` element.
 //   tasks   — the same checks as plan (the stage before writing tasks.md).
 //   archive — every task line in tasks.md that names an inventory screen in backticks links at least one
@@ -28,7 +28,7 @@ import { toLines, fenceMask, stripComments, headings, sectionRange, firstTable, 
 import { loadChangeDeltas, changeScenarios } from '../lib/spec-parser.mjs';
 import { parseClarifications, roundStatus, isBlankAnswer } from '../lib/clarifications.mjs';
 import { scanUiFolder, isUiMode, parseInventory, allElements, elementOnShot, normTag, UI_DIR, INVENTORY_FILE, NOTES_FILE, DECISIONS, BUILT_DECISIONS } from '../lib/ui-inventory.mjs';
-import { changeDir, changeSchema, readChangeFile, isClarifyFamily, isKitSchema, hasTestCases, usesNewPlanning, KIT_SCHEMAS } from '../lib/project.mjs';
+import { changeDir, changeSchema, readChangeFile, isClarifyFamily, isKitSchema, usesNewPlanning, KIT_SCHEMAS } from '../lib/project.mjs';
 import { makeReport, skippedReport, findingsFor, runCli, isMain, UsageError } from '../lib/report.mjs';
 import { FILES as GROUNDED_FILES } from './check-grounding.mjs';
 
@@ -47,16 +47,13 @@ export const UI_STAGES = ['base', 'design', 'plan', 'tasks', 'archive'];
  * The stage to run before writing `artifact` (an artifact id of the schema) of a change on `schema`, or null
  * when no UI check runs before it (clarifications.md, unknown artifacts, schemas outside the kit). The
  * archive runs the stage `archive`.
- *   clarify family: proposal, specs, test-cases → base; design → design; verification-plan → plan; tasks → tasks
+ *   clarify: proposal, specs → base; design → design; verification-plan → plan; tasks → tasks
  *   lean (no design): proposal, specs → base; verification-plan → design; tasks → tasks
  */
 export function uiStageFor(schema, artifact) {
   if (!isKitSchema(schema)) return null;
   if (artifact === 'proposal' || artifact === 'specs') return 'base';
-  if (isClarifyFamily(schema)) {
-    if (artifact === 'test-cases') return hasTestCases(schema) ? 'base' : null;
-    return { design: 'design', 'verification-plan': 'plan', tasks: 'tasks' }[artifact] ?? null;
-  }
+  if (isClarifyFamily(schema)) return { design: 'design', 'verification-plan': 'plan', tasks: 'tasks' }[artifact] ?? null;
   return { 'verification-plan': 'design', tasks: 'tasks' }[artifact] ?? null;
 }
 const USAGE = `Usage: check-ui --change <name> [--stage ${UI_STAGES.join('|')}] [--root <dir>] [--json]
@@ -67,7 +64,7 @@ elements (design), the "## Screens" table of design.md (plan, tasks), screenshot
 Default stage: base.`;
 
 /** Planning artifacts read for `[U<n>]` citations. */
-export const CITING_FILES = ['proposal.md', 'test-cases.md', 'design.md', 'verification-plan.md', 'tasks.md'];
+export const CITING_FILES = ['proposal.md', 'design.md', 'verification-plan.md', 'tasks.md'];
 const SHA256 = /^[0-9a-f]{64}$/;
 const ALLOWED = `allowed: ${DECISIONS.join(', ')}`;
 // `[U<n>]` optionally followed by an element name: a backticked name or a kebab-case word.
@@ -107,7 +104,7 @@ export function checkUi({ root, change, stage = 'base' }) {
   }
   if (!isUiMode(scan)) return makeReport(CHECK, f.list, { change, stage, uiMode: false });
 
-  // --- registration (clarify family: "## Sources") --------------------------------------------------
+  // --- registration (clarify: "## Sources") --------------------------------------------------
   const clarContent = clarify ? readChangeFile(root, change, 'clarifications.md') : null;
   // under the new planning rules a closed round counts as confirmed (roundStatus)
   const parsed = clarContent ? parseClarifications(clarContent, { newPlanning: usesNewPlanning(root, change) }) : null;
@@ -242,7 +239,7 @@ export function checkUi({ root, change, stage = 'base' }) {
     const raw = toLines(content);
     const fences = fenceMask(raw);
     const lines = stripComments(raw, fences);
-    // check-grounding reports unregistered tags in the files it reads (clarify family only)
+    // check-grounding reports unregistered tags in the files it reads (clarify only)
     const tagsChecked = !clarify || !GROUNDED_FILES.includes(name);
     for (let i = 0; i < lines.length; i++) {
       if (fences[i]) continue;

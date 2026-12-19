@@ -8,18 +8,15 @@
 // a round is closed when no answer is blank, and no summary is asked. Its answers lock (lib/answers-lock.mjs): while
 // an answer differs from the one an earlier written artifact was based on, the later artifacts are blocked, and a
 // check-off in tasks.md is blocked while any locked answer differs; the message names the questions and artifacts.
-// On a test-case schema (clarify-ai-qa, clarify-qa) design.md also needs a complete test-cases stage
-// (check-test-cases --stage); a blocked spec write during that stage says the Specs round was reopened.
-// UI sources (openspec/protocols/ui-inventory.md), on all four kit schemas, lean included: writing proposal.md,
-// a spec, test-cases.md, design.md, verification-plan.md or tasks.md runs check-ui at the stage of that
+// UI sources (openspec/protocols/ui-inventory.md), on both kit schemas, lean included: writing proposal.md,
+// a spec, design.md, verification-plan.md or tasks.md runs check-ui at the stage of that
 // artifact (uiStageFor), judging the files already in the change; errors about the file being written are
 // left out, so it can always be fixed. A clarifications.md write that adds a `### Q` heading is blocked while
 // sources/ui/ holds screenshots and ui-inventory.md does not exist. No other UI rule touches
 // clarifications.md or ui-inventory.md. Lean gets only the UI check (it has no question rounds).
-// Manual reasons, on all four kit schemas, for a change stamped with the kit version (x-sdd-kit): tasks.md is
+// Manual reasons, on both kit schemas, for a change stamped with the kit version (x-sdd-kit): tasks.md is
 // blocked while check-traceability reports a `manual` plan row without a valid reason or a dangerous scenario
-// without an automated row (openspec/protocols/testing.md §1); on the test-case schemas design.md is blocked
-// by the same rule for test cases through check-test-cases --stage.
+// without an automated row (openspec/protocols/testing.md §1).
 // Meta-repository changes (x-sdd-kit-metarepo: true; openspec/protocols/metarepo.md): tasks.md is blocked while
 // check-tasks reports a task group without exactly one known repository, judged on the content about to be
 // written (Write: `content`; Edit / MultiEdit: the current file with the replacements applied; when they cannot
@@ -34,15 +31,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { runHook, hookRoot, touchedFiles, block, absPath } from '../lib/hook-io.mjs';
-import { locateInChange, changeSchema, changeDir, isClarifyFamily, isKitSchema, hasTestCases, isStamped, usesNewPlanning } from '../lib/project.mjs';
+import { locateInChange, changeSchema, changeDir, isClarifyFamily, isKitSchema, isStamped, usesNewPlanning } from '../lib/project.mjs';
 import { checkUi, uiStageFor } from '../checks/check-ui.mjs';
 import { scanUiFolder, isUiMode, INVENTORY_FILE, UI_DIR } from '../lib/ui-inventory.mjs';
 import { ROUND_FOR_ARTIFACT, roundsFor } from '../lib/clarifications.mjs';
 import { checkAnswers } from '../checks/check-answers.mjs';
-import { checkTestCases } from '../checks/check-test-cases.mjs';
 import { checkTraceability } from '../checks/check-traceability.mjs';
 import { checkTasks } from '../checks/check-tasks.mjs';
-import { TEST_CASES_FILE } from '../lib/test-cases.mjs';
 import { isMain } from '../lib/report.mjs';
 import { isMetarepo, readClones } from '../lib/clones.mjs';
 import { lockDifferences, describeDifferences, usesAnswersLock, LOCK_ORDER } from '../lib/answers-lock.mjs';
@@ -75,17 +70,12 @@ function explainNew(change, artifact, report) {
   ].join('\n');
 }
 
-function explain(change, artifact, report, duringTestCases) {
+function explain(change, artifact, report) {
   const round = ROUND_FOR_ARTIFACT[artifact];
   const lines = [
     `sdd-kit answers-gate: ${artifact} of change "${change}" cannot be written yet — the ${round} round in clarifications.md is not complete and confirmed.`,
     ...listErrors(report),
   ];
-  if (duringTestCases) {
-    lines.push(
-      'The test-cases stage reopened the Specs round with a follow-up question (openspec/protocols/test-cases.md §4.3). Change the delta specs only after the developer has answered it and confirmed the Specs round summary again; until then do not run the test-cases reviewer.',
-    );
-  }
   lines.push(
     `Continue the question protocol (openspec/protocols/questions.md): ask the user, write the answers into clarifications.md, analyse them, then get an explicit "Looks correct" on the ${round} round summary. Do not write ${artifact} any other way.`,
   );
@@ -118,14 +108,6 @@ function isCheckOff(input, path) {
   if (after === null) return false;
   const before = existsSync(path) ? readFileSync(path, 'utf8') : '';
   return taskCounts(after).done > taskCounts(before).done;
-}
-
-function explainTestCases(change, report) {
-  return [
-    `sdd-kit answers-gate: design of change "${change}" cannot be written yet — the test-cases stage is not complete.`,
-    ...listErrors(report),
-    'Continue the test-cases stage (openspec/protocols/test-cases.md): fix the test cases, settle every blocker and major finding of the AI QA review, and get an explicit "Looks correct" in "Stage result" of test-cases.md. Do not write design.md any other way.',
-  ].join('\n');
 }
 
 function explainManual(change, report) {
@@ -374,12 +356,7 @@ export function gate(input) {
       const report = checkAnswers({ root, change: loc.change, artifact: loc.artifact });
       if (!report.ok) {
         if (usesNewPlanning(root, loc.change)) return explainNew(loc.change, loc.artifact, report);
-        const duringTestCases = loc.artifact === 'specs' && hasTestCases(schema) && existsSync(join(changeDir(root, loc.change), TEST_CASES_FILE));
-        return explain(loc.change, loc.artifact, report, duringTestCases);
-      }
-      if (loc.artifact === 'design' && hasTestCases(schema)) {
-        const stage = checkTestCases({ root, change: loc.change, stage: true });
-        if (!stage.ok) return explainTestCases(loc.change, stage);
+        return explain(loc.change, loc.artifact, report);
       }
     }
     const locked = lockGate(root, loc.change, loc.artifact, input, abs);

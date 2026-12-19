@@ -6,31 +6,6 @@ Keeps manual checks rare and justified, and hands the ones that remain to QA, wh
 
 ## Requirements
 
-### Requirement: Manual only with a reason
-A verification plan row at level `manual` (in its "Manual reason" column) and a test case labelled `manual` (on a `Manual reason:` line under its labels) SHALL carry a reason that starts with `cannot be automated:` or `dangerous:` followed by an explanation. Difficulty or effort SHALL NOT count as a reason.
-
-#### Scenario: Manual row with a reason
-- **WHEN** a verification plan row at level `manual` gives the reason `cannot be automated: a new developer judges whether the README is clear`
-- **THEN** the kit's checks accept the row
-
-#### Scenario: Manual row without a reason
-- **WHEN** a verification plan row at level `manual` has no reason
-- **THEN** the kit's check reports an error that names the scenario
-- **AND** the tasks cannot be written until the row has a reason
-
-#### Scenario: Manual test case without a reason
-- **WHEN** a test case in `test-cases.md` is labelled `manual` without a reason
-- **THEN** the test-case check reports an error that names the case
-- **AND** the design cannot be written until the case has a reason
-
-#### Scenario: Effort given as the reason
-- **WHEN** a test case labelled `manual` gives the reason `cannot be automated: too much work`
-- **THEN** the test-case reviewer reports it as a major finding
-
-#### Scenario: Lean change with a manual row
-- **WHEN** the verification plan of a `lean` change has a `manual` row without a reason
-- **THEN** the kit's check reports the same error as on `clarify`
-
 ### Requirement: Dangerous functions
 The agent SHALL treat a function as dangerous when it moves money (payments, payouts, charges, balances), acts on many users or records at once, or deletes or changes data irreversibly. Sign-in, roles and access rights alone SHALL NOT make a function dangerous.
 
@@ -88,10 +63,10 @@ The agent SHALL keep one implementation report, `apply-report.md`, in the change
 - **THEN** it reports no error and no warning about subagent runs
 
 ### Requirement: List for QA
-"Manual checks" SHALL hold every manual check and "Not verified automatically" every check that should have been automated but was not verified; each entry names its capability and scenario or case, its steps, the expected outcome and its reason.
+"Manual checks" SHALL hold every manual check and "Not verified automatically" every check that should have been automated but was not verified; each entry names its capability and scenario, its steps, the expected outcome and its reason.
 
 #### Scenario: Manual check entry
-- **WHEN** a case is labelled `manual` because a person must judge whether the README is clear
+- **WHEN** a verification plan row is at level `manual` because a person must judge whether the README is clear
 - **THEN** it appears under "Manual checks" with its steps, expected outcome and that reason
 
 #### Scenario: Check that could not run
@@ -122,17 +97,6 @@ When "Not verified automatically" has entries without consent, the agent SHALL a
 - **THEN** the agent reports that the change is not ready to archive and names that entry
 - **AND** it waits for the developer's instructions without a `Consent:` line on that entry
 
-### Requirement: Unverified checks need consent to archive
-A case or scenario that should be proven by a test and is listed under "Not verified automatically" SHALL count as covered at archive only when its entry carries a `Consent:` line.
-
-#### Scenario: Unverified case with consent
-- **WHEN** an `automated` case has no test and is listed under "Not verified automatically" with a `Consent:` line
-- **THEN** the archive check does not report it as missing a test
-
-#### Scenario: Unverified case without consent
-- **WHEN** an `automated` case has no test and is listed under "Not verified automatically" without a `Consent:` line
-- **THEN** the archive check reports it as missing a test and blocks the archive
-
 ### Requirement: Changes started under the old rules
 The kit SHALL record its version in the change's `.openspec.yaml` when the change is created; a change without a recorded version, or with a version older than the one that brings this capability, SHALL be checked by the rules it started with.
 
@@ -144,3 +108,35 @@ The kit SHALL record its version in the change's `.openspec.yaml` when the chang
 #### Scenario: New change during apply
 - **WHEN** a change created by this kit version has no `apply-report.md` yet because apply is still running
 - **THEN** it is checked by the new rules
+
+### Requirement: Manual verification rows only with a reason
+A verification plan row at level `manual` (in its "Manual reason" column) SHALL carry a reason that starts with `cannot be automated:` or `dangerous:` followed by an explanation. Difficulty or effort SHALL NOT count as a reason.
+
+#### Scenario: Manual row with a reason
+- **WHEN** a verification plan row at level `manual` gives the reason `cannot be automated: a new developer judges whether the README is clear`
+- **THEN** the kit's checks accept the row
+
+#### Scenario: Manual row without a reason
+- **WHEN** a verification plan row at level `manual` has no reason
+- **THEN** the kit's check reports an error that names the scenario
+- **AND** the tasks cannot be written until the row has a reason
+
+#### Scenario: Lean change with a manual row
+- **WHEN** the verification plan of a `lean` change has a `manual` row without a reason
+- **THEN** the kit's check reports the same error as on `clarify`
+
+#### Scenario: Effort given as the reason
+- **GIVEN** the installed kit
+- **WHEN** `openspec/protocols/testing.md` and the verification-plan instructions of `clarify` and `lean` are read
+- **THEN** they say that difficulty or effort is never a reason for a `manual` row and that such a check is automated
+
+### Requirement: Unverified automated checks need consent to archive
+A scenario whose verification plan row is at level `unit` or `integration` and that is listed under "Not verified automatically" SHALL count as covered at archive only when its entry carries a `Consent:` line.
+
+#### Scenario: Unverified scenario with consent
+- **WHEN** a scenario with a verification plan row at level `unit` has no marked test and is listed under "Not verified automatically" with a `Consent:` line
+- **THEN** the archive check does not report it as missing a test
+
+#### Scenario: Unverified scenario without consent
+- **WHEN** a scenario with a verification plan row at level `unit` has no marked test and is listed under "Not verified automatically" without a `Consent:` line
+- **THEN** the archive check reports it as missing a test and blocks the archive

@@ -404,7 +404,7 @@ describe('subagents protocol: delegation outside apply', () => {
   // @scenario workflow/subagent-delegation :: Protocol limits what is delegated
   test('only reading and studying code is delegated outside apply, never decisions or artifact edits', () => {
     const s = section(11);
-    assert.match(s, /Only reading and studying code may be handed over: never decisions, answers to clarifying questions, or writing or editing a planning artifact \(`clarifications\.md`, `proposal\.md`, specs, `design\.md`, `verification-plan\.md`, `tasks\.md`, test cases\)/);
+    assert.match(s, /Only reading and studying code may be handed over: never decisions, answers to clarifying questions, or writing or editing a planning artifact \(`clarifications\.md`, `proposal\.md`, specs, `design\.md`, `verification-plan\.md`, `tasks\.md`\)/);
     assert.match(s, /The reviewer subagents keep writing only their review files/);
   });
 });
@@ -442,7 +442,7 @@ describe('subagent definitions', () => {
     assert.ok(!tools.includes('Agent') && !tools.includes('Task'), 'the implementer has no tool to start subagents');
     assert.match(body, /Start no other subagent/);
     assert.match(body, /Ask the developer nothing/);
-    assert.match(body, /Edit no planning artifact \(`clarifications\.md`, `proposal\.md`, specs, `design\.md`, `verification-plan\.md`, test cases\) and not `tasks\.md`/);
+    assert.match(body, /Edit no planning artifact \(`clarifications\.md`, `proposal\.md`, specs, `design\.md`, `verification-plan\.md`\) and not `tasks\.md`/);
     assert.match(body, /`openspec\/protocols\/testing\.md`/);
     assert.match(body, /`openspec\/protocols\/subagents\.md`/);
     assert.match(body, /stop report/);

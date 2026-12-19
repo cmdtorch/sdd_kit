@@ -79,7 +79,7 @@ describe('older and unstamped changes keep the single-agent apply and verify (ki
     assert.ok(m, 'section 10 not found in subagents.md');
     return flat(m[1]);
   };
-  const SCHEMAS = ['clarify', 'clarify-ai-qa', 'clarify-qa', 'lean'];
+  const SCHEMAS = ['clarify', 'lean'];
   const applyInstruction = (schema) =>
     flat(parseYaml(readFileSync(join(REPO, 'kit', 'openspec', 'schemas', schema, 'schema.yaml'), 'utf8')).value.apply.instruction);
   const OLDER = /A change without the stamp, or stamped below 0\.5\.0, is implemented and verified as before: by the main agent alone, without implementation, fix or verify subagents/;
@@ -87,6 +87,7 @@ describe('older and unstamped changes keep the single-agent apply and verify (ki
 
   // @scenario workflow/subagent-apply :: Change stamped by an older kit
   test('a change stamped below 0.5.0 is implemented by the main agent alone; a pre-release counts as its base version', () => {
+    assert.match(intro, /Applies to apply and verify of changes on the `clarify` and `lean` schemas stamped with kit version 0\.5\.0 or later/);
     assert.match(intro, /stamped with kit version 0\.5\.0 or later \(`x-sdd-kit` in the change's `\.openspec\.yaml`; a pre-release such as `0\.5\.0-beta\.1` counts as its base version\)/);
     assert.match(intro, OLDER);
     assert.doesNotMatch(intro, NOT_OLDER);
