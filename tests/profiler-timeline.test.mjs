@@ -283,6 +283,31 @@ test('inserted text 20 minutes after the last answer does not end a pause', () =
   assert.equal(later.time.waiting, 25 * MIN);
 });
 
+// @scenario profiler/session-report :: A question through the question tool
+test('an AskUserQuestion answered after 10 minutes is waiting, one answered after 3 days is a break, never tools', () => {
+  const ask = (id) => ({ tools: [{ id, name: 'AskUserQuestion', input: { questions: [{ question: 'Which one?' }] } }] });
+  const short = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00', ask('q1'))
+    .result('10:10:00', 'q1')
+    .model('10:10:30');
+  const shortKinds = timeKinds(eventsOf(short));
+  assert.equal(shortKinds.time.waiting, 10 * MIN);
+  assert.equal(shortKinds.time.breaks, 0);
+  assert.equal(shortKinds.time.tools, 0);
+
+  const DAY = 24 * 60 * MIN;
+  const long = sessionLog()
+    .human('09:59:00')
+    .model('10:00:00', ask('q2'))
+    .result(T('10:00:00') + 3 * DAY, 'q2')
+    .model(T('10:00:00') + 3 * DAY + 30 * S);
+  const longKinds = timeKinds(eventsOf(long));
+  assert.equal(longKinds.time.breaks, 3 * DAY);
+  assert.equal(longKinds.time.waiting, 0);
+  assert.equal(longKinds.time.tools, 0);
+});
+
 test('a human message without a finished agent turn before it is no pause', () => {
   const log = sessionLog().human('10:00:00').human('10:05:00').model('10:05:10');
   const kinds = timeKinds(eventsOf(log));

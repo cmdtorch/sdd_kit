@@ -15,6 +15,8 @@ export const KINDS = ['subagents', 'e2e', 'tests', 'hooks', 'tools', 'apiRetries
 export const DEFAULT_BREAK_AFTER_MS = 30 * 60 * 1000;
 
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
+/** The question tool: its call waits for the developer's answer, a human pause, not tool work. */
+const QUESTION_TOOLS = new Set(['AskUserQuestion']);
 
 // A shell command as simple commands (design.md "Commands and written text"): here-document bodies are removed,
 // quotes and escapes are resolved, and the text is split at `&&`, `||`, `;`, `|`, `&`, parentheses and new lines.
@@ -227,6 +229,11 @@ export function timeKinds(events, { start = events.start, end = events.end, brea
     const to = tool.end ?? events.end; // a call without a result runs to the end of its log
     if (AGENT_TOOLS.has(tool.name)) {
       add('subagents', tool.start, to);
+      continue;
+    }
+    if (QUESTION_TOOLS.has(tool.name)) {
+      // the wait for the answer is judged as a whole, like a pause before a human message
+      add(to - tool.start <= breakAfterMs ? 'waiting' : 'breaks', tool.start, to);
       continue;
     }
     const command = typeof tool.input?.command === 'string' ? tool.input.command : null;

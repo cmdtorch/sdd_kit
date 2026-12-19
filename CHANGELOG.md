@@ -9,6 +9,8 @@ Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaki
 
 - The repository has a maintainers' session profiler, `profiler/profile.mjs` (`report` and `compare`, see
   `CONTRIBUTING.md`, "Profiling a change"). It is not shipped in the kit: nothing changes in an installed project.
+- The profiler counts the wait for an answer to the agent's question tool (`AskUserQuestion`) as waiting for a human
+  or a break, not as tool time.
 
 ## 0.11.0 — 2026-12-15
 
