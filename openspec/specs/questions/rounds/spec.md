@@ -139,15 +139,10 @@ On a change stamped 0.6.0 or later on `clarify`, after planning is complete, whi
 - **WHEN** the developer changes the answer to Q3 and tells the agent to go on
 - **THEN** the third group is not started and the agent warns about Q3
 
-### Requirement: Earlier changes and test-case schemas keep their rounds
-A change without a kit version stamp, a change stamped below 0.6.0, and a change on `clarify-ai-qa` or `clarify-qa` SHALL keep the Main, Specs, Design and Verification rounds and the `Looks correct` summary confirmation of each round.
+### Requirement: Earlier changes keep their rounds
+A change without a kit version stamp and a change stamped below 0.6.0 SHALL keep the Main, Specs, Design and Verification rounds and the `Looks correct` summary confirmation of each round.
 
 #### Scenario: Older change still needs the confirmation
 - **GIVEN** a change stamped `x-sdd-kit: 0.5.0` on `clarify` whose Main round is answered and has no summary confirmation
-- **WHEN** the agent tries to write the proposal
-- **THEN** the write is blocked until the summary answer is `Looks correct`
-
-#### Scenario: Test-case schema still needs the confirmation
-- **GIVEN** a change created with kit 0.6.0 on `clarify-qa` whose Main round is answered and has no summary confirmation
 - **WHEN** the agent tries to write the proposal
 - **THEN** the write is blocked until the summary answer is `Looks correct`

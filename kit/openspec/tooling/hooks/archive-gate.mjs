@@ -4,25 +4,21 @@
 // only when the change is complete:
 //   - every task is checked (OpenSpec itself lets `--yes` skip this; facts A1)
 //   - check-answers, check-specs, check-grounding and check-traceability pass, and every scenario planned
-//     as automated has a test carrying its marker (on a test-case schema, every test case labelled
-//     `automated` also needs a test carrying its case reference)
-//   - on a test-case schema (clarify-ai-qa, clarify-qa), check-test-cases passes (a scenario added late
-//     still needs a test case)
+//     as automated has a test carrying its marker
 //   - check-ui passes in archive mode on every kit schema (screenshots, inventory, scenarios of built
 //     elements, the "## Screens" table, screenshot links of UI tasks; nothing to check without screenshots)
-//   - check-e2e passes in archive mode on every kit schema (openspec/protocols/e2e.md): on clarify-ai-qa /
-//     clarify-qa the E2E decision e2e.md is required; on clarify / lean a change without it does not use
-//     E2E; unless E2E is skipped, every e2e case or listed scenario has an E2E test with a valid passed (or
-//     accepted) result recorded by e2e-run.mjs, and in UI mode every screenshot is compared with no open
-//     difference
+//   - check-e2e passes in archive mode on every kit schema (openspec/protocols/e2e.md): a change without
+//     the E2E decision e2e.md does not use E2E; unless E2E is skipped, every listed scenario has an E2E test
+//     with a valid passed (or accepted) result recorded by e2e-run.mjs, and in UI mode every screenshot is
+//     compared with no open difference
 //   - check-tasks passes: on a meta-repository change every task group names one known repository and no
 //     clone a group names is missing (openspec/protocols/metarepo.md)
 //   - the test review exists: Verdict READY, or NOT-READY with a recorded human decision
 //   - on a change stamped with the kit version (x-sdd-kit; openspec/protocols/apply.md): apply-report.md
 //     passes check-apply-report and every entry of "Not verified automatically" carries a `Consent:` line;
-//     a scenario or `automated` case without a test counts as covered only when it is agreed there; every
-//     manual plan row and `manual` case is under "Manual checks"; with E2E skipped (e2e.md `Mode: skipped`)
-//     every `e2e` case and listed scenario (on a meta-repository change also every `e2e` plan row) is agreed
+//     a scenario without a test counts as covered only when it is agreed there; every manual plan row is
+//     under "Manual checks"; with E2E skipped (e2e.md `Mode: skipped`) every listed scenario (on a
+//     meta-repository change also every `e2e` plan row) is agreed
 //     there; when the plan's Environment says `Running application: yes`, the start-check record
 //     start-check.json exists (start-check.mjs).
 //     Unstamped changes keep the gate above.
@@ -32,42 +28,31 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runHook, hookRoot, block } from '../lib/hook-io.mjs';
-import { listChanges, changeSchema, isKitSchema, isClarifyFamily, hasTestCases, changeDir, readChangeFile, isStamped, archiveTargets } from '../lib/project.mjs';
+import { listChanges, changeSchema, isKitSchema, isClarifyFamily, changeDir, readChangeFile, isStamped, archiveTargets } from '../lib/project.mjs';
 import { isMain } from '../lib/report.mjs';
 import { checkAnswers } from '../checks/check-answers.mjs';
 import { checkSpecs } from '../checks/check-specs.mjs';
 import { checkGrounding } from '../checks/check-grounding.mjs';
 import { checkTraceability } from '../checks/check-traceability.mjs';
-import { checkTestCases } from '../checks/check-test-cases.mjs';
 import { checkUi } from '../checks/check-ui.mjs';
 import { checkE2e, e2ePlanRows } from '../checks/check-e2e.mjs';
 import { checkApplyReport } from '../checks/check-apply-report.mjs';
 import { checkTasks } from '../checks/check-tasks.mjs';
 import { entryKey, APPLY_REPORT } from '../lib/apply-report.mjs';
 import { parsePlan, key } from '../lib/plan.mjs';
-import { parseTestCases, TEST_CASES_FILE } from '../lib/test-cases.mjs';
 import { parseE2eRecord, E2E_FILE, SKIPPED } from '../lib/e2e-record.mjs';
 import { START_CHECK_FILE } from '../lib/start-check.mjs';
-import { collectMarkers, collectCaseRefs } from '../lib/markers.mjs';
+import { collectMarkers } from '../lib/markers.mjs';
 import { taskCounts, openTasks } from '../lib/markdown.mjs';
 import { testReviewProblems } from '../lib/reviews.mjs';
 
 const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : '');
 
-/** Test cases of the change: [{capability, scenario, name, labels}]. */
-function casesOf(root, change) {
-  const content = readChangeFile(root, change, TEST_CASES_FILE);
-  if (content === null) return [];
-  const out = [];
-  for (const c of parseTestCases(content).capabilities) for (const s of c.scenarios) for (const k of s.cases) out.push({ capability: c.name, scenario: s.name, name: k.name, labels: k.labels || [] });
-  return out;
-}
-
 /**
  * The autonomous-apply rules of a stamped change: problems, and the keys agreed under "Not verified
  * automatically" (covered without a test).
  */
-function autonomousProblems(root, change, schema) {
+function autonomousProblems(root, change) {
   const problems = [];
   const report = checkApplyReport({ root, change });
   for (const f of report.findings) {
@@ -79,11 +64,7 @@ function autonomousProblems(root, change, schema) {
 
   const manual = new Set(report.entries.manual.map(entryKey));
   const plan = parsePlan(readChangeFile(root, change, 'verification-plan.md') || '');
-  const cases = hasTestCases(schema) ? casesOf(root, change) : [];
-  const wanted = [
-    ...plan.coverage.rows.filter((r) => r.level === 'manual').map((r) => [r.capability, r.scenario]),
-    ...cases.filter((c) => c.labels.includes('manual')).map((c) => [c.capability, c.name]),
-  ];
+  const wanted = plan.coverage.rows.filter((r) => r.level === 'manual').map((r) => [r.capability, r.scenario]);
   for (const [capability, name] of wanted) {
     if (!manual.has(key(capability, name))) problems.push(`manual check "${name}" (${capability}) is not under "Manual checks" in ${APPLY_REPORT}`);
   }
@@ -92,7 +73,6 @@ function autonomousProblems(root, change, schema) {
   const record = e2e === null ? null : parseE2eRecord(e2e);
   if (record && record.mode === SKIPPED) {
     const items = [
-      ...cases.filter((c) => c.labels.includes('e2e')).map((c) => ['case', c.capability, c.name]),
       ...record.scenarios.map((s) => ['scenario', s.capability, s.scenario]),
       // meta-repository: `e2e` plan rows, like listed scenarios
       ...e2ePlanRows(root, change)
@@ -120,11 +100,10 @@ export function archiveProblems(root, change) {
     problems.push(`${open} task(s) in tasks.md are not done${listed ? `: ${listed}` : ''}`);
   }
   const schema = changeSchema(root, change);
-  const stamped = isStamped(root, change) ? autonomousProblems(root, change, schema) : null;
+  const stamped = isStamped(root, change) ? autonomousProblems(root, change) : null;
   const covered = stamped ? stamped.covered : new Set();
-  const reports = [checkSpecs({ root, change }), checkTasks({ root, change }), checkTraceability({ root, change, markers: collectMarkers(root), cases: hasTestCases(schema) ? collectCaseRefs(root) : null, covered })];
+  const reports = [checkSpecs({ root, change }), checkTasks({ root, change }), checkTraceability({ root, change, markers: collectMarkers(root), covered })];
   if (isClarifyFamily(schema)) reports.unshift(checkAnswers({ root, change }), checkGrounding({ root, change }));
-  if (hasTestCases(schema)) reports.push(checkTestCases({ root, change }));
   reports.push(checkUi({ root, change, stage: 'archive' }), checkE2e({ root, change, mode: 'archive' }));
   for (const r of reports) for (const f of r.findings.filter((x) => x.level === 'error')) problems.push(`${r.check}: ${where(f)}${f.message}`);
   if (stamped) problems.push(...stamped.problems);

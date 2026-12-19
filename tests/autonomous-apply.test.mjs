@@ -9,7 +9,6 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { checkTraceability } from '../kit/openspec/tooling/checks/check-traceability.mjs';
-import { checkTestCases } from '../kit/openspec/tooling/checks/check-test-cases.mjs';
 import { checkApplyReport } from '../kit/openspec/tooling/checks/check-apply-report.mjs';
 import { handTasks } from '../kit/openspec/tooling/lib/markdown.mjs';
 
@@ -19,15 +18,15 @@ const KIT_VERSION = JSON.parse(readFileSync(join(REPO, 'kit', 'openspec', 'tooli
 // The fixtures hold clarifications in the format of the earlier planning rules, so they are stamped with the last
 // version before the new planning rules (usesNewPlanning, 0.6.0): the autonomous-apply rules apply to any stamp.
 const FIXTURE_STAMP = '0.5.0';
-const FIXTURES = { clarify: ['checks-good', 'add-sales-export'], 'clarify-ai-qa': ['ai-qa-good', 'add-sale-export'] };
 
-/** Copy of a fixture project with the kit's openspec/; returns { root, change, C }. */
+/** Copy of the clarify fixture project with the kit's openspec/; returns { root, change, C }. */
 function project(schema = 'clarify', { stamped = true } = {}) {
-  const [fixture, change] = FIXTURES[schema];
+  const change = 'add-sales-export';
   const root = mkdtempSync(join(tmpdir(), 'sdd-kit-auto-'));
-  cpSync(join(REPO, 'fixtures', 'projects', fixture), root, { recursive: true });
+  cpSync(join(REPO, 'fixtures', 'projects', 'checks-good'), root, { recursive: true });
   cpSync(join(REPO, 'kit', 'openspec'), join(root, 'openspec'), { recursive: true });
   const C = `openspec/changes/${change}`;
+  if (schema !== 'clarify') plant(root, `${C}/.openspec.yaml`, 'schema: clarify', `schema: ${schema}`);
   if (stamped) appendFileSync(join(root, C, '.openspec.yaml'), `x-sdd-kit: ${FIXTURE_STAMP}\n`);
   return { root, change, C };
 }
@@ -139,21 +138,13 @@ describe('manual reasons gate the next artifact (answers-gate)', () => {
     assert.equal(write(root, join(root, C, 'tasks.md')).code, 0);
   });
 
-  // @scenario workflow/manual-checks :: Manual test case without a reason
-  test('design.md cannot be written on clarify-ai-qa while a manual test case has no reason', () => {
-    const { root, change, C } = project('clarify-ai-qa');
-    const r = write(root, join(root, C, 'design.md'));
+  // @scenario workflow/manual-checks :: Lean change with a manual row
+  test('on a lean change too, tasks.md cannot be written while a manual row has no reason', () => {
+    const { root, C } = project('lean');
+    planRows(root, C, [`| ${EXPORT} | Empty period | manual | no | — | — |`]);
+    const r = write(root, join(root, C, 'tasks.md'));
     assert.equal(r.code, 2, r.stderr);
-    assert.match(r.stderr, /test case "Long file name is shown in full" \(inventory\/sale-import\) is labelled manual but has no "Manual reason:" line/);
-    assert.ok(errors(checkTestCases({ root, change })).some((f) => f.rule === 'manual-reason'));
-
-    plant(root, `${C}/test-cases.md`, 'Labels: manual\n', 'Labels: manual\nManual reason: cannot be automated: a person judges how the name wraps\n');
-    assert.equal(write(root, join(root, C, 'design.md')).code, 0);
-  });
-
-  test('without the stamp the fixture design write passes as before', () => {
-    const { root, C } = project('clarify-ai-qa', { stamped: false });
-    assert.equal(write(root, join(root, C, 'design.md')).code, 0);
+    assert.match(r.stderr, /manual row of "Empty period" \(inventory\/sales-export\) has no Manual reason/);
   });
 });
 
@@ -250,13 +241,13 @@ test('artifact-feedback runs check-apply-report after apply-report.md is written
 // --- 3. Kit version stamp and the archive gate ------------------------------------------------------------
 
 const archive = (root, change) => hook('archive-gate.mjs', root, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `openspec archive ${change} --yes` } });
-const LONG_NAME = '### inventory/sale-import :: Long file name is shown in full\nReason: cannot be automated: a person judges how the name wraps\nSteps: upload "sales-of-the-whole-spring-term-2026-for-all-classes.xlsx"\nExpected: the whole name is shown on two lines\n';
-const e2eEntry = (name, reason, consent = true) => `### inventory/sale-export :: ${name}\nReason: ${reason}\n${consent ? 'Consent: "switch E2E off, QA checks the screens" (developer, 2026-10-28)\n' : ''}`;
-/** Stamped clarify-ai-qa fixture that passes the archive gate: E2E skipped, both e2e cases agreed in the report. */
-function readyAiQa(reason = 'E2E switched off') {
-  const p = project('clarify-ai-qa');
-  plant(p.root, `${p.C}/test-cases.md`, 'Labels: manual\n', 'Labels: manual\nManual reason: cannot be automated: a person judges how the name wraps\n');
-  writeFileSync(join(p.root, p.C, 'apply-report.md'), reportOf({ manual: LONG_NAME, unverified: [e2eEntry('Export of a month with two paid sales', reason), e2eEntry('Export button is hidden for a teacher', reason)].join('\n') }));
+const e2eEntry = (name, reason, consent = true) => `### inventory/sales-export :: ${name}\nReason: ${reason}\n${consent ? 'Consent: "switch E2E off, QA checks the screens" (developer, 2026-10-28)\n' : ''}`;
+const SKIPPED_E2E = '# E2E Stage\n\nMode: skipped\nNote: skipped after a failed start check\n\n## Scenarios\n\n- inventory/sales-export :: Successful export\n- inventory/sales-export :: Teacher cannot export\n';
+/** Stamped clarify fixture that passes the archive gate: E2E skipped, both listed scenarios agreed in the report. */
+function readySkippedE2e(reason = 'E2E switched off') {
+  const p = project();
+  writeFileSync(join(p.root, p.C, 'e2e.md'), SKIPPED_E2E);
+  writeFileSync(join(p.root, p.C, 'apply-report.md'), reportOf({ unverified: [e2eEntry('Successful export', reason), e2eEntry('Teacher cannot export', reason)].join('\n') }));
   return p;
 }
 
@@ -296,8 +287,8 @@ describe('archive gate under the new rules', () => {
     const plain = project();
     writeFileSync(join(plain.root, plain.C, 'apply-report.md'), REPORT_EMPTY);
     assert.equal(archive(plain.root, plain.change).code, 0, archive(plain.root, plain.change).stderr);
-    const aiqa = readyAiQa();
-    const r = archive(aiqa.root, aiqa.change);
+    const skipped = readySkippedE2e();
+    const r = archive(skipped.root, skipped.change);
     assert.equal(r.code, 0, r.stderr);
   });
 
@@ -314,25 +305,24 @@ describe('archive gate under the new rules', () => {
     assert.doesNotMatch(r.stderr, /full[ -]suite/i);
   });
 
-  // @scenario workflow/manual-checks :: Unverified case with consent
-  test('an automated case without a test counts as covered when it is agreed under "Not verified automatically"', () => {
-    const { root, change, C } = readyAiQa();
-    plant(root, 'tests/test_sale_export.py', '# @case inventory/sale-export :: Export of an empty period\n', '');
-    plant(root, 'tests/test_sale_export.py', '# @scenario inventory/sale-export :: Empty period\n', '');
-    plant(root, `${C}/apply-report.md`, '## Weakened tests', `### inventory/sale-export :: Export of an empty period\nReason: tests were not run — the test database does not start\nConsent: "skip it, QA checks it" (developer, 2026-10-28)\n\n### inventory/sale-export :: Empty period\nReason: tests were not run — the test database does not start\nConsent: "skip it, QA checks it" (developer, 2026-10-28)\n\n## Weakened tests`);
+  // @scenario workflow/manual-checks :: Unverified scenario with consent
+  test('a unit scenario without a test counts as covered when it is agreed under "Not verified automatically"', () => {
+    const { root, change, C } = project();
+    plant(root, 'tests/test_export.py', '# @scenario inventory/sales-export :: Empty period\n', '');
+    writeFileSync(join(root, C, 'apply-report.md'), reportOf({ unverified: '### inventory/sales-export :: Empty period\nReason: tests were not run — the test database does not start\nConsent: "skip it, QA checks it" (developer, 2026-10-28)\n' }));
     const r = archive(root, change);
     assert.equal(r.code, 0, r.stderr);
   });
 
-  // @scenario workflow/manual-checks :: Unverified case without consent
-  test('without the consent the case still misses its test and the archive is blocked', () => {
-    const { root, change, C } = readyAiQa();
-    plant(root, 'tests/test_sale_export.py', '# @case inventory/sale-export :: Export of an empty period\n', '');
-    plant(root, `${C}/apply-report.md`, '## Weakened tests', '### inventory/sale-export :: Export of an empty period\nReason: tests were not run — the test database does not start\n\n## Weakened tests');
+  // @scenario workflow/manual-checks :: Unverified scenario without consent
+  test('without the consent the scenario still misses its test and the archive is blocked', () => {
+    const { root, change, C } = project();
+    plant(root, 'tests/test_export.py', '# @scenario inventory/sales-export :: Empty period\n', '');
+    writeFileSync(join(root, C, 'apply-report.md'), reportOf({ unverified: '### inventory/sales-export :: Empty period\nReason: tests were not run — the test database does not start\n' }));
     const r = archive(root, change);
     assert.equal(r.code, 2);
-    assert.match(r.stderr, /no test references the automated test case "Export of an empty period"/);
-    assert.match(r.stderr, /"Export of an empty period" \(inventory\/sale-export\) under "Not verified automatically" has no "Consent:" line/);
+    assert.match(r.stderr, /no test carries the marker for "Empty period"/);
+    assert.match(r.stderr, /"Empty period" \(inventory\/sales-export\) under "Not verified automatically" has no "Consent:" line/);
   });
 
   // @scenario workflow/manual-checks :: Plan with manual rows
@@ -373,27 +363,29 @@ describe('archive gate under the new rules', () => {
 
 describe('archive gate after a failed start check', () => {
   // @scenario workflow/environment-check :: Developer switches off E2E
-  test('E2E switched off: every e2e case is agreed under "Not verified automatically", otherwise the archive is blocked', () => {
-    const ok = readyAiQa('E2E switched off');
-    assert.equal(archive(ok.root, ok.change).code, 0);
+  test('E2E switched off: every scenario listed for E2E is agreed under "Not verified automatically", otherwise the archive is blocked', () => {
+    const ok = readySkippedE2e('E2E switched off');
+    const passed = archive(ok.root, ok.change);
+    assert.equal(passed.code, 0, passed.stderr);
     assert.match(readFileSync(join(ok.root, ok.C, 'e2e.md'), 'utf8'), /^Mode: skipped$/m);
-    const bad = readyAiQa('E2E switched off');
-    plant(bad.root, `${bad.C}/apply-report.md`, e2eEntry('Export button is hidden for a teacher', 'E2E switched off'), '');
+    const bad = readySkippedE2e('E2E switched off');
+    plant(bad.root, `${bad.C}/apply-report.md`, e2eEntry('Teacher cannot export', 'E2E switched off'), '');
     const r = archive(bad.root, bad.change);
     assert.equal(r.code, 2);
-    assert.match(r.stderr, /E2E is skipped: the e2e case "Export button is hidden for a teacher" \(inventory\/sale-export\) is not agreed under "Not verified automatically"/);
+    assert.match(r.stderr, /E2E is skipped: the e2e scenario "Teacher cannot export" \(inventory\/sales-export\) is not agreed under "Not verified automatically"/);
   });
 
   // @scenario workflow/environment-check :: Developer skips E2E deliberately
-  test('E2E skipped deliberately: the cases carry "tests were not run" with the cause and a consent', () => {
+  test('E2E skipped deliberately: the listed scenarios carry "tests were not run" with the cause and a consent', () => {
     const reason = 'tests were not run — the published ports are refused';
-    const ok = readyAiQa(reason);
-    assert.equal(archive(ok.root, ok.change).code, 0);
-    const bad = readyAiQa(reason);
-    plant(bad.root, `${bad.C}/apply-report.md`, e2eEntry('Export button is hidden for a teacher', reason), e2eEntry('Export button is hidden for a teacher', reason, false));
+    const ok = readySkippedE2e(reason);
+    const passed = archive(ok.root, ok.change);
+    assert.equal(passed.code, 0, passed.stderr);
+    const bad = readySkippedE2e(reason);
+    plant(bad.root, `${bad.C}/apply-report.md`, e2eEntry('Teacher cannot export', reason), e2eEntry('Teacher cannot export', reason, false));
     const r = archive(bad.root, bad.change);
     assert.equal(r.code, 2);
-    assert.match(r.stderr, /"Export button is hidden for a teacher" \(inventory\/sale-export\) under "Not verified automatically" has no "Consent:" line/);
+    assert.match(r.stderr, /"Teacher cannot export" \(inventory\/sales-export\) under "Not verified automatically" has no "Consent:" line/);
   });
 
   // @scenario workflow/environment-check :: Developer skips the integration checks

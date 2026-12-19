@@ -13,7 +13,7 @@
 // "Depth: low|medium|high", may record "Answer mode: chat|file|discussion", and each "Recommended: <letters> —
 // <reason>" line must name options of its question. In the default mode it also reports each answer that changed
 // after artifacts were written from it (the answers lock, lib/answers-lock.mjs); apply runs this before the first
-// task. Earlier changes and the test-case schemas keep every rule above.
+// task. Earlier changes keep every rule above.
 // Format problems in the file are always reported (errors for things that break gating, warnings otherwise).
 // Before the first proposal of a change without screenshots, the Main round must hold the question marked
 // "(UI mockups)" (openspec/protocols/ui-inventory.md §1).

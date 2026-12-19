@@ -5,8 +5,7 @@ Applies to changes on the `clarify` and `lean` schemas stamped with kit version 
 change's `.openspec.yaml`; a pre-release such as `0.6.0-beta.1` counts as its base version). Planning runs from the
 first answer to the end of the tasks without a command from the developer, and stops only where a human is needed.
 
-A change without the stamp, a change stamped below 0.6.0, and every change on `clarify-ai-qa` or `clarify-qa` keep
-their rules: the rounds and the `Looks correct` summary confirmation of `openspec/protocols/questions.md`,
+A change without the stamp and a change stamped below 0.6.0 keep their rules: the rounds and the `Looks correct` summary confirmation of `openspec/protocols/questions.md`,
 `/openspec-continue-change` after each artifact, and the spec review findings shown to the developer, who decides
 (`openspec/protocols/review-specs.md`). Nothing in this protocol applies to them.
 
@@ -238,7 +237,7 @@ change under this protocol you settle the findings yourself, without waiting for
   blank `[Answer]:`, written so it can be asked as is (the review's suggested follow-up), and end the turn: the round
   is open again, and the design waits for the answer. Example: no answer says who may cancel an order.
 - **Two runs at most.** After you have fixed the findings of the first run, run the spec reviewer once more on the
-  same specs; never a third time. The hook `openspec/tooling/hooks/test-cases-run-limit.mjs` counts the runs in
+  same specs; never a third time. The hook `openspec/tooling/hooks/review-run-limit.mjs` counts the runs in
   `reviews/spec-review-runs.json` and blocks a third one. When the first run reports no finding, there is no second
   run.
 - **Findings of the second run: fix them too, without a further run.** One that needs a decision about the
@@ -278,9 +277,8 @@ the artifacts, not from the planning conversation. Do not start apply yourself a
 ## 12. Recommendations (`clarify`)
 
 A question may name the answer you recommend, so the developer answers faster; the answer itself still comes only
-from the developer. A change stamped below 0.6.0 or without the stamp, and every change on `clarify-ai-qa` or
-`clarify-qa`, gets no recommendation: write its questions without a `Recommended:` line and name no recommended option
-in the chat.
+from the developer. A change stamped below 0.6.0 or without the stamp gets no recommendation: write its questions without a
+`Recommended:` line and name no recommended option in the chat.
 
 - **Recommend only with a basis.** A question names the option you recommend when a registered source, an existing
   spec or the project's code supports it; the reason names that basis. Example: the code already limits report
@@ -309,7 +307,7 @@ The depth level sets how far you investigate before you write the questions of a
 not how many questions you ask: the question counts of `questions.md` §3 (*How many questions*) do not apply. Record
 the level as the line `Depth: <level>` when you write the clarifications file: the level the developer chose in the
 starter menu, otherwise `Depth: medium`. The levels are `low`, `medium` and `high`. `lean` has no depth level. Earlier
-changes and the test-case schemas keep `Minimal`, `Standard` and `Comprehensive` of `questions.md`.
+changes keep `Minimal`, `Standard` and `Comprehensive` of `questions.md`.
 
 ### What you investigate
 
@@ -382,8 +380,8 @@ because of it, and never rewrite or remove a question already asked, answered or
 ## 14. After the Main round (`clarify`)
 
 Applies only to `clarify` changes stamped with kit version 0.7.0 or later (a pre-release such as `0.7.0-beta.1`
-counts as its base version). A `lean` change, a change on `clarify-ai-qa` or `clarify-qa`, and a change stamped
-below 0.7.0 or without the stamp get none of these steps: write the proposal right after the Main round, propose no
+counts as its base version). A `lean` change and a change stamped below 0.7.0 or without the stamp get none of
+these steps: write the proposal right after the Main round, propose no
 project file during planning, and leave the start check to the beginning of apply
 (`openspec/protocols/apply.md` §4). Example: a change stamped 0.6.1 in a project without
 `openspec/test-commands.md`: write the proposal without proposing the file.

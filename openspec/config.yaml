@@ -34,7 +34,7 @@ skillsScope: project # added by sdd-kit: OpenSpec skills stay in the project
 
 context: |
   # >>> sdd-kit >>>
-  sdd-kit is installed. For changes on the `clarify`, `clarify-ai-qa`, `clarify-qa` or `lean` schema:
+  sdd-kit is installed. For changes on the `clarify` or `lean` schema:
   - Artifacts are written in English, except the questions in clarifications.md.
   - Questions language: Russian
   - Clarifying questions: openspec/protocols/questions.md (default depth: Comprehensive).
@@ -42,7 +42,6 @@ context: |
     (no `/openspec-continue-change`, two rounds, recommendations, depth `low`, `medium` or `high`, default `medium`).
   - Source tags and assumptions: openspec/protocols/grounding.md
   - Tests and verification: openspec/protocols/testing.md (use the project's own test commands)
-  - Test cases (`clarify-ai-qa`, `clarify-qa`): openspec/protocols/test-cases.md
   - Requirement sources go to openspec/changes/<change>/sources/ as .md, .pdf or .txt.
   - UI screenshots (PNG, JPG, WebP) go to openspec/changes/<change>/sources/ui/ and switch on UI mode:
     openspec/protocols/ui-inventory.md
@@ -51,8 +50,7 @@ context: |
   - Hub of client answers (only when `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set): openspec/protocols/hub.md
   - When `openspec/clones` exists, follow `openspec/protocols/metarepo.md` (a meta-repository: application
     clones in sub-folders, each with its own git).
-  New features use `clarify`, or `clarify-ai-qa` / `clarify-qa` for Gherkin test cases reviewed by the
-  AI QA reviewer / by it and a human QA; small, clear changes use `lean`. Always name the schema.
+  New features use `clarify`; small, clear changes use `lean`. Always name the schema.
   Changes on other schemas (e.g. spec-driven) keep their own workflow.
   # <<< sdd-kit <<<
 

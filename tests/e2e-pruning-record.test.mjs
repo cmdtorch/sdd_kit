@@ -28,14 +28,14 @@ const LATER = 'later: e2e/export.spec.ts :: exports a refunded sale — open cha
 /** An archived e2e.md with a `## Pruning` section of `status` (null: no Status line) and `entries`. */
 const pruned = (status, entries) => `${HEAD}\n## Pruning\n${status === null ? '' : `Status: ${status}\n`}${entries.map((e) => `- ${e}`).join('\n')}\n`;
 
-/** A temp project with one archived clarify-ai-qa change holding `record`; `kit`: copy the kit's openspec/ too. */
+/** A temp project with one archived clarify change holding `record`; `kit`: copy the kit's openspec/ too. */
 function project(record, { kit = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sdd-kit-pruning-'));
   if (kit) cpSync(join(REPO, 'kit', 'openspec'), join(root, 'openspec'), { recursive: true });
   mkdirSync(join(root, A), { recursive: true });
   mkdirSync(join(root, 'openspec', 'specs'), { recursive: true });
   writeFileSync(join(root, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
-  writeFileSync(join(root, A, '.openspec.yaml'), 'schema: clarify-ai-qa\ncreated: 2026-11-10\n');
+  writeFileSync(join(root, A, '.openspec.yaml'), 'schema: clarify\ncreated: 2026-11-10\n');
   writeFileSync(join(root, A, 'e2e.md'), record);
   return root;
 }

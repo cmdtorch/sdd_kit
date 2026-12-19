@@ -6,7 +6,7 @@
 // `openspec status --change <name> --json`, or, on clarify, the question round that artifact depends on when that
 // round is not prepared yet (the Technical round after the proposal).
 // Only changes under the new planning rules (lib/project.mjs usesNewPlanning: stamped 0.6.0 or later, clarify or
-// lean); older, unstamped and test-case-schema changes keep their workflow. The turn ends (no output) when:
+// lean); older and unstamped changes keep their workflow. The turn ends (no output) when:
 //   - the session wrote no artifact of a new-rules change (lib/session-state.mjs, recorded by artifact-feedback);
 //   - the developer paused planning, or the agent marked a wait (bin/planning.mjs pause | wait);
 //   - a question of clarifications.md has a blank answer;

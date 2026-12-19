@@ -37,7 +37,7 @@ At stages other than apply and verify, the main agent MAY hand reading and study
 - **THEN** the chat first says why it does so, and the subagent returns a summary of what it found
 
 ### Requirement: Decisions and artifacts stay with the main agent
-A subagent started outside apply SHALL NOT write or edit the change's planning artifacts (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`, `tasks.md`, test cases), and SHALL NOT answer clarifying questions or make decisions that belong to the developer. The existing reviewer subagents keep writing only their review files.
+A subagent started outside apply SHALL NOT write or edit the change's planning artifacts (`clarifications.md`, `proposal.md`, specs, `design.md`, `verification-plan.md`, `tasks.md`), and SHALL NOT answer clarifying questions or make decisions that belong to the developer. The existing reviewer subagents keep writing only their review files.
 
 #### Scenario: Reading subagent proposes a decision
 - **GIVEN** a code-reading subagent finds two possible places for a new module

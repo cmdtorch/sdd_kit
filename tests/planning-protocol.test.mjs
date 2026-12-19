@@ -33,7 +33,7 @@ describe('planning protocol: who it applies to', () => {
     assert.ok(RAW.startsWith('<!-- sdd-kit: managed file.'), 'planning.md missing or without the managed-file header');
     const s = intro();
     assert.match(s, /Applies to changes on the `clarify` and `lean` schemas stamped with kit version 0\.6\.0 or later \(`x-sdd-kit` in the change's `\.openspec\.yaml`; a pre-release such as `0\.6\.0-beta\.1` counts as its base version\)/);
-    assert.match(s, /A change without the stamp, a change stamped below 0\.6\.0, and every change on `clarify-ai-qa` or `clarify-qa` keep their rules/);
+    assert.match(s, /A change without the stamp and a change stamped below 0\.6\.0 keep their rules/);
   });
 });
 
@@ -101,6 +101,7 @@ describe('planning protocol: spec review findings', () => {
   test('a requirements gap found by the second run is asked and the design waits', () => {
     const s = section('Spec review findings');
     assert.match(s, /Two runs at most\. After you have fixed the findings of the first run, run the spec reviewer once more on the same specs; never a third time/);
+    assert.match(s, /The hook `openspec\/tooling\/hooks\/review-run-limit\.mjs` counts the runs in `reviews\/spec-review-runs\.json` and blocks a third one/);
     assert.match(s, /Findings of the second run: fix them too, without a further run\. One that needs a decision about the requirements becomes a Technical round question as above: the turn ends and the design is not written until it is answered/);
   });
 
@@ -146,7 +147,7 @@ describe('planning protocol: the question rounds', () => {
   test('questions.md points changes stamped 0.6.0 or later on clarify to planning.md', () => {
     const q = flat(prose(protocol('questions.md')).split(/\n## 1\. /)[0]);
     assert.match(q, /On a change on `clarify` stamped with kit version 0\.6\.0 or later \(`x-sdd-kit` in its `\.openspec\.yaml`\), follow `openspec\/protocols\/planning\.md` first/);
-    assert.match(q, /A change stamped below 0\.6\.0 or without the stamp, and every change on `clarify-ai-qa` or `clarify-qa`, follows this protocol unchanged/);
+    assert.match(q, /A change stamped below 0\.6\.0 or without the stamp follows this protocol unchanged/);
   });
 
   test('a round is closed when it holds a question or "No questions." and no blank answer, without a summary', () => {
@@ -301,15 +302,8 @@ describe('planning protocol: recommendations', () => {
   // @scenario questions/recommendations :: Older change has no recommendations
   test('a change stamped below 0.6.0 or without the stamp gets no recommendation', () => {
     const s = section('Recommendations');
-    assert.match(s, /A change stamped below 0\.6\.0 or without the stamp, and every change on `clarify-ai-qa` or `clarify-qa`, gets no recommendation: write its questions without a `Recommended:` line and name no recommended option in the chat/);
-  });
-
-  // @scenario questions/recommendations :: Test-case schema has no recommendations
-  test('a change on a test-case schema gets no recommendation, and the shared instruction says so', () => {
-    assert.match(section('Recommendations'), /every change on `clarify-ai-qa` or `clarify-qa`, gets no recommendation/);
-    for (const schema of ['clarify-ai-qa', 'clarify-qa']) {
-      assert.match(schemaInstruction(schema, 'clarifications'), /Changes on `clarify-ai-qa` or `clarify-qa`, and changes stamped below 0\.6\.0 or without the stamp, keep the rules below: no `Recommended:` line/, schema);
-    }
+    assert.match(s, /A change stamped below 0\.6\.0 or without the stamp gets no recommendation: write its questions without a `Recommended:` line and name no recommended option in the chat/);
+    assert.match(schemaInstruction('clarify', 'clarifications'), /Changes stamped below 0\.6\.0 or without the stamp keep the rules below: no `Recommended:` line/);
   });
 
   // @scenario questions/recommendations :: Batch of questions in the chat

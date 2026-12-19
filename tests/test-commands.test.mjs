@@ -109,7 +109,7 @@ describe('version gate of the test-command rules (usesTestCommands)', () => {
   test('the gate is 0.7.0', () => assert.equal(TEST_RUNS_VERSION, '0.7.0'));
 
   test('a change stamped 0.7.0 or later follows the rules; a pre-release counts as its base version', () => {
-    for (const schema of ['clarify', 'lean', 'clarify-qa']) {
+    for (const schema of ['clarify', 'lean']) {
       for (const stamp of ['0.7.0', '0.7.0-beta.1', '0.7.3', '1.0.0']) assert.equal(uses(schema, stamp), true, `${schema} ${stamp}`);
     }
   });

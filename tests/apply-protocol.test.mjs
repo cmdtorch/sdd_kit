@@ -18,7 +18,7 @@ const protocol = (name) => kit('openspec', 'protocols', name);
 const flat = (s) => s.replace(/\s+/g, ' ');
 const APPLY = flat(protocol('apply.md'));
 const TESTING = flat(protocol('testing.md'));
-const SCHEMAS = ['clarify', 'clarify-ai-qa', 'clarify-qa', 'lean'];
+const SCHEMAS = ['clarify', 'lean'];
 const schema = (name) => parseYaml(kit('openspec', 'schemas', name, 'schema.yaml')).value;
 const artifact = (name, id) => flat(schema(name).artifacts.find((a) => a.id === id).instruction);
 const applyInstruction = (name) => flat(schema(name).apply.instruction);
@@ -153,6 +153,21 @@ describe('environment check: the start check and the project tools', () => {
     assert.match(s, /Never pick a way yourself, and do nothing else until the developer chooses/);
   });
 
+  // @scenario workflow/environment-check :: Developer switches off E2E
+  test('switching E2E off puts every scenario listed for E2E under "Not verified automatically" with the choice as consent', () => {
+    assert.match(section(protocol('apply.md'), 4), /\*Switch it off\*: the change goes on as if E2E had not been chosen: `e2e\.md` says `Mode: skipped`, and every scenario listed for E2E in `e2e\.md` goes under "Not verified automatically" with the reason "E2E switched off" and a `Consent:` line with the developer's choice/);
+  });
+
+  // @scenario workflow/environment-check :: Developer skips E2E deliberately
+  test('skipping E2E deliberately puts every listed scenario there with "tests were not run", the cause and the consent', () => {
+    assert.match(section(protocol('apply.md'), 4), /\*Skip it deliberately\*: `e2e\.md` says `Mode: skipped`, and every scenario listed for E2E in `e2e\.md` goes under "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with the developer's choice/);
+  });
+
+  // @scenario workflow/environment-check :: Developer skips the integration checks
+  test('skipped integration checks go under "Not verified automatically" with the cause and the consent', () => {
+    assert.match(section(protocol('apply.md'), 4), /Skipped checks go under "Not verified automatically" with the reason "tests were not run", the cause and a `Consent:` line with the developer's choice/);
+  });
+
   // @scenario workflow/environment-check :: Developer chooses to fix inside the project
   test('a fix inside the project is made and the start check runs again', () => {
     assert.match(section(protocol('apply.md'), 4), /When the fix lies inside the project .* make it and run the start check again/);
@@ -195,12 +210,13 @@ describe('manual checks: reasons, dangerous functions, the report and the consen
   });
 
   // @scenario workflow/manual-checks :: Effort given as the reason
-  test('the test-case reviewer reports effort given as a manual reason as major', () => {
-    const review = flat(protocol('review-test-cases.md'));
-    assert.match(review, /\*\*Manual reason\.\*\* A case labelled `manual` gives a `Manual reason:` that starts with `cannot be automated:` or `dangerous:`/);
-    assert.match(review, /Effort or difficulty given as the reason \(e\.g\. `cannot be automated: too much work`\) is a `major` finding/);
-    assert.match(flat(kit('claude', 'agents', 'test-cases-reviewer.md')), /effort given as a manual reason is a major finding/);
-    assert.match(flat(protocol('test-cases.md')), /`Manual reason:` line under `Labels:`/);
+  test('testing.md and the verification-plan instructions say effort is never a reason and such a check is automated', () => {
+    const s = section(protocol('testing.md'), 1);
+    assert.match(s, /\*\*Manual only with a reason\.\*\* A `manual` row of the plan \(its "Manual reason" column\) gives a reason that starts with `cannot be automated:` or `dangerous:`/);
+    assert.match(s, /Difficulty or effort is never a reason: automate the check/);
+    for (const name of SCHEMAS) {
+      assert.match(artifact(name, 'verification-plan'), /difficulty or effort is never a reason: automate such a check/, name);
+    }
   });
 
   // @scenario workflow/manual-checks :: Verification round on an infrastructure change
@@ -213,6 +229,14 @@ describe('manual checks: reasons, dangerous functions, the report and the consen
       assert.doesNotMatch(plan, /which checks can only be manual/, s);
       assert.match(plan, /never ask whether a check should be automated or stay manual/i, s);
     }
+  });
+
+  // @scenario workflow/manual-checks :: Manual check entry
+  test('"Manual checks" holds every manual row of the plan with its steps, expected outcome and reason', () => {
+    const s = flat(protocol('apply.md').split('\n## 7. ')[1].split('\n## 8. ')[0]);
+    assert.match(s, /\*\*Manual checks\*\*: every `manual` row of the verification plan, with its steps, the expected outcome and its reason/);
+    assert.match(s, /\*\*Not verified automatically\*\*: every check that should have been automated but was not verified: single checks that could not run \(§3\), checks skipped after a failed start \(§4\), E2E scenarios accepted at the stop after the fix attempts, and, when E2E is skipped, every scenario listed for E2E/);
+    assert.match(s, /Entries are `### <capability-path> :: <scenario name>`/);
   });
 
   // @scenario workflow/manual-checks :: Report after the E2E stage

@@ -3,64 +3,53 @@
 // check-traceability — every scenario of the change's delta specs is planned in verification-plan.md
 // (with a level, or excluded with a reason), every requirement is traced to its sources, and —
 // with --markers — every scenario planned as unit or integration has a test carrying its marker.
-// On the test-case schemas (clarify-ai-qa, clarify-qa) it also checks the "Test case coverage" table:
-// every test case of test-cases.md is listed, a case labelled `automated` names a level unit and/or
-// integration, and — with --markers — every `automated` case has a test carrying its case reference
-// (`@case <capability> :: <case name>`). A reference that names no case of an active or archived change
-// is a warning; one that names a case of an archived change only is silent.
 // On a change stamped with the kit version (x-sdd-kit in .openspec.yaml, the autonomous-apply rules) a
 // `manual` row needs a "Manual reason" that starts with `cannot be automated:` or `dangerous:`, and a
 // `dangerous:` scenario also needs a unit or integration row or an E2E test (a scenario listed in e2e.md, an
-// `e2e` plan row on a meta-repository change, or on a test-case schema an `e2e` case of it). These findings
-// carry rule 'manual-reason': answers-gate blocks tasks.md on them. The archive gate passes `covered`: keys
-// ("<capability> :: <scenario or case>") agreed under "Not verified automatically" in apply-report.md, which
-// count as covered without a test.
+// `e2e` plan row on a meta-repository change). These findings carry rule 'manual-reason': answers-gate blocks
+// tasks.md on them. The archive gate passes `covered`: keys ("<capability> :: <scenario>") agreed under
+// "Not verified automatically" in apply-report.md, which count as covered without a test.
 //
 // On a change that follows the meta-repository rules (x-sdd-kit-metarepo: true in .openspec.yaml;
-// openspec/protocols/metarepo.md) every "Scenario coverage" row and every "Test case coverage" row of an
-// `automated` case names its repositories in a Repository column (declared clone names or `root`); the level
-// `e2e` is allowed (proven by check-e2e, not by a marked test); with --markers a `unit` or `integration` row
-// needs a marked test in each repository it names (lib/clones.mjs repositoryOf: a test in the E2E test folder
-// counts for none). A named clone that is missing is reported as missing instead of its tests; errors of the
+// openspec/protocols/metarepo.md) every "Scenario coverage" row names its repositories in a Repository column
+// (declared clone names or `root`); the level `e2e` is allowed (proven by check-e2e, not by a marked test); with
+// --markers a `unit` or `integration` row needs a marked test in each repository it names (lib/clones.mjs
+// repositoryOf: a test in the E2E test folder counts for none). A named clone that is missing is reported as missing instead of its tests; errors of the
 // clone list and a missing openspec/clones are reported too.
 //
 // Markers are plain text in test files of any language (`@scenario <capability> :: <Scenario name>`,
 // openspec/protocols/testing.md §3); they are collected from the project files, no test is run.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadChangeDeltas, changeScenarios, parseMainSpec } from '../lib/spec-parser.mjs';
-import { parsePlan, LEVELS, METAREPO_LEVELS, E2E_LEVEL, CASE_LEVELS, MANUAL_REASONS, key, isEmptyCell, manualReasonProblem, isDangerous, hasRepositoryColumn } from '../lib/plan.mjs';
+import { parsePlan, LEVELS, METAREPO_LEVELS, E2E_LEVEL, MANUAL_REASONS, key, isEmptyCell, manualReasonProblem, isDangerous, hasRepositoryColumn } from '../lib/plan.mjs';
 import { readClones, followsMetarepo, repositoryOf, ROOT_REPOSITORY, CLONES_FILE } from '../lib/clones.mjs';
 import { normFolder } from '../lib/e2e-runs.mjs';
 import { parseE2eRecord, E2E_FILE } from '../lib/e2e-record.mjs';
-import { parseTestCases, TEST_CASES_FILE } from '../lib/test-cases.mjs';
 import { parseClarifications, isBlankAnswer } from '../lib/clarifications.mjs';
-import { collectMarkers, collectCaseRefs } from '../lib/markers.mjs';
-import { changeDir, changeSchema, isKitSchema, isClarifyFamily, hasTestCases, listChanges, readChangeFile, isStamped } from '../lib/project.mjs';
+import { collectMarkers } from '../lib/markers.mjs';
+import { changeDir, changeSchema, isKitSchema, isClarifyFamily, readChangeFile, isStamped } from '../lib/project.mjs';
 import { makeReport, skippedReport, findingsFor, runCli, isMain, UsageError } from '../lib/report.mjs';
 
 const CHECK = 'check-traceability';
 const USAGE = `Usage: check-traceability --change <name> [--markers] [--root <dir>] [--json]
 
 Checks that every scenario of the change is planned in verification-plan.md and, with --markers,
-covered by a test that carries its scenario marker. On the test-case schemas it also checks the
-"Test case coverage" table and, with --markers, that every automated test case has a test carrying
-its case reference.`;
+covered by a test that carries its scenario marker.`;
 
 const TAG = /\[(Q\d+|D\d+|desc)\]/g;
 const RULE = 'manual-reason';
 
-/** Scenario keys proven by an E2E test: listed in e2e.md, or (test-case schemas) with an `e2e` case. */
-function e2eScenarios(root, change, schema) {
+/** Scenario keys proven by an E2E test: listed in e2e.md. */
+function e2eScenarios(root, change) {
   const out = new Set();
   const rec = readChangeFile(root, change, E2E_FILE);
   if (rec !== null) for (const s of parseE2eRecord(rec).scenarios) out.add(key(s.capability, s.scenario));
-  if (hasTestCases(schema)) for (const c of casesOf(readChangeFile(root, change, TEST_CASES_FILE))) if (c.labels.includes('e2e')) out.add(key(c.capability, c.scenario));
   return out;
 }
 
 /** Manual reasons and dangerous scenarios of a stamped change (rule 'manual-reason'). */
-function checkManualReasons({ root, change, schema, f, planPath, planned }) {
+function checkManualReasons({ root, change, f, planPath, planned }) {
   let e2e = null;
   for (const [k, rows] of planned) {
     for (const r of rows.filter((x) => x.level === 'manual')) {
@@ -74,7 +63,7 @@ function checkManualReasons({ root, change, schema, f, planPath, planned }) {
     const dangerous = rows.find((x) => x.level === 'manual' && isDangerous(x.manualReason));
     // an `e2e` row (meta-repository change) is an E2E test too
     if (!dangerous || rows.some((x) => x.level === 'unit' || x.level === 'integration' || x.level === E2E_LEVEL)) continue;
-    e2e = e2e || e2eScenarios(root, change, schema);
+    e2e = e2e || e2eScenarios(root, change);
     if (e2e.has(k)) continue;
     f.error(planPath, dangerous.line, `dangerous scenario "${dangerous.scenario}" (${dangerous.capability}) also needs a unit or integration row or an E2E test`, 'a dangerous function is tested automatically and gets a manual check in addition (openspec/protocols/testing.md §1)', RULE);
   }
@@ -133,104 +122,7 @@ function repositoriesOfRefs(ctx, refs, nameOf) {
   return out;
 }
 
-/** Test cases of a test-cases.md: [{capability, scenario, name, labels}]. */
-function casesOf(content) {
-  const out = [];
-  if (content === null) return out;
-  for (const c of parseTestCases(content).capabilities) for (const s of c.scenarios) for (const k of s.cases) out.push({ capability: c.name, scenario: s.name, name: k.name, labels: k.labels || [] });
-  return out;
-}
-
-/** Case keys of every active change and of every archived change. */
-function knownCaseKeys(root) {
-  const active = new Set();
-  for (const n of listChanges(root)) for (const c of casesOf(readChangeFile(root, n, TEST_CASES_FILE))) active.add(key(c.capability, c.name));
-  const archived = new Set();
-  const dir = join(root, 'openspec', 'changes', 'archive');
-  if (existsSync(dir)) {
-    for (const n of readdirSync(dir)) {
-      const p = join(dir, n, TEST_CASES_FILE);
-      if (existsSync(p)) for (const c of casesOf(readFileSync(p, 'utf8'))) archived.add(key(c.capability, c.name));
-    }
-  }
-  return { active, archived };
-}
-
-/** "Test case coverage" rows and case references of a test-case-schema change; returns the coverage summary. */
-function checkTestCaseCoverage({ root, change, f, plan, planPath, caseRefs, covered, ctx }) {
-  const content = readChangeFile(root, change, TEST_CASES_FILE);
-  const cases = casesOf(content); // a missing or malformed test-cases.md is check-test-cases' finding
-  const table = plan.testCases;
-  if (!table.present) {
-    if (cases.length) f.error(planPath, null, '"## Test case coverage" section is missing', 'list every test case of test-cases.md with its labels and, for automated cases, a level unit or integration');
-  } else if (table.noTable) f.error(planPath, table.line, '"## Test case coverage" has no table');
-  const repoColumn = ctx && hasRepositoryColumn(table);
-  if (ctx && table.rows.length && !repoColumn) f.error(planPath, table.line, '"## Test case coverage" needs a Repository column: every automated test case names its repositories (openspec/clones names or root)');
-
-  const byKey = new Map();
-  for (const c of cases) if (!byKey.has(key(c.capability, c.name))) byKey.set(key(c.capability, c.name), c);
-  const listed = new Map();
-  for (const r of table.rows) {
-    const k = key(r.capability, r.name);
-    const c = byKey.get(k);
-    if (!c) {
-      f.error(planPath, r.line, `listed test case "${r.name}" (${r.capability}) is not in ${TEST_CASES_FILE}`, 'fix the name (exact match), or remove the stale row');
-      continue;
-    }
-    if (listed.has(k)) f.warning(planPath, r.line, `test case "${r.name}" (${r.capability}) is listed twice`);
-    listed.set(k, r);
-    if (r.scenario && r.scenario !== c.scenario) f.error(planPath, r.line, `test case "${r.name}" belongs to scenario "${c.scenario}", not "${r.scenario}"`);
-    const want = [...c.labels].sort().join(', ');
-    if ([...r.labels].sort().join(', ') !== want) f.warning(planPath, r.line, `labels of test case "${r.name}" (${r.capability}) differ from ${TEST_CASES_FILE} (${want || 'none'})`);
-    if (c.labels.includes('automated')) {
-      if (repoColumn) r.good = rowRepositories(ctx, f, planPath, r, `test case row of "${r.name}" (${r.capability})`);
-      const bad = r.levels.filter((l) => !CASE_LEVELS.includes(l));
-      if (!r.levels.length || bad.length) {
-        f.error(planPath, r.line, `automated test case "${r.name}" (${r.capability}) needs a level unit or integration${bad.length ? `, not "${bad.join(', ')}"` : ''}`);
-      }
-    }
-  }
-  for (const c of cases) {
-    if (!listed.has(key(c.capability, c.name))) f.error(planPath, null, `test case "${c.name}" (${c.capability}) is not listed in "Test case coverage"`);
-  }
-
-  if (!caseRefs) return null;
-  const files = new Map();
-  for (const m of caseRefs) {
-    const k = key(m.capability, m.name);
-    if (!files.has(k)) files.set(k, []);
-    if (!files.get(k).includes(m.file)) files.get(k).push(m.file);
-  }
-  const inRepos = ctx ? repositoriesOfRefs(ctx, caseRefs, (m) => m.name) : null;
-  for (const c of cases) {
-    const k = key(c.capability, c.name);
-    const row = listed.get(k);
-    if (inRepos && row && c.labels.includes('automated') && !covered.has(k)) {
-      for (const repo of row.good || []) {
-        if (!inRepos.get(k)?.has(repo)) f.error(planPath, row.line, `no test in \`${repo}\` references the automated test case "${c.name}" (${c.capability})`, `add "@case ${c.capability} :: ${c.name}" above its test in ${repo} (openspec/protocols/testing.md)`);
-      }
-      continue;
-    }
-    if (c.labels.includes('automated') && !files.has(key(c.capability, c.name)) && !covered.has(key(c.capability, c.name))) {
-      const r = listed.get(key(c.capability, c.name));
-      f.error(planPath, r ? r.line : null, `no test references the automated test case "${c.name}" (${c.capability})`, `add "@case ${c.capability} :: ${c.name}" above the test (openspec/protocols/testing.md)`);
-    }
-  }
-  // references to no case of this change: silent when an active or archived change has the case
-  const strays = caseRefs.filter((m) => !byKey.has(key(m.capability, m.name)));
-  if (strays.length) {
-    const { active, archived } = knownCaseKeys(root);
-    for (const m of strays) {
-      const k = key(m.capability, m.name);
-      if (!active.has(k) && !archived.has(k)) {
-        f.warning(join(root, m.file), m.line, `case reference names unknown test case "${m.name}" (${m.capability})`, 'check the spelling: references must match test case names exactly');
-      }
-    }
-  }
-  return cases.map((c) => ({ capability: c.capability, scenario: c.scenario, case: c.name, labels: c.labels, files: files.get(key(c.capability, c.name)) || [] }));
-}
-
-export function checkTraceability({ root, change, markers, cases, covered = new Set() }) {
+export function checkTraceability({ root, change, markers, covered = new Set() }) {
   if (!change) throw new UsageError('--change is required');
   const dir = changeDir(root, change);
   if (!existsSync(dir)) throw new UsageError(`change "${change}" not found at ${dir}`);
@@ -274,7 +166,7 @@ export function checkTraceability({ root, change, markers, cases, covered = new 
     if (planned.get(k).some((x) => x.level === r.level)) f.warning(planPath, r.line, `"${r.scenario}" is planned twice at level ${r.level}`);
     planned.get(k).push(r);
   }
-  if (isStamped(root, change)) checkManualReasons({ root, change, schema, f, planPath, planned });
+  if (isStamped(root, change)) checkManualReasons({ root, change, f, planPath, planned });
   const excluded = new Set();
   for (const r of plan.exclusions.rows) {
     const k = key(r.capability, r.scenario);
@@ -364,18 +256,12 @@ export function checkTraceability({ root, change, markers, cases, covered = new 
       }
     }
   }
-  if (hasTestCases(schema)) {
-    // with markers, case references are collected too unless the caller passed them
-    const caseRefs = markers ? cases ?? collectCaseRefs(root) : null;
-    const caseCoverage = checkTestCaseCoverage({ root, change, f, plan, planPath, caseRefs, covered, ctx });
-    if (caseCoverage) return makeReport(CHECK, f.list, { change, scenarios: scenarios.length, markersChecked: true, caseCoverage });
-  }
   return makeReport(CHECK, f.list, { change, scenarios: scenarios.length, markersChecked: Boolean(markers) });
 }
 
 if (isMain(import.meta.url)) {
   runCli(CHECK, USAGE, (args, root) =>
-    checkTraceability({ root, change: args.change, markers: args.markers ? collectMarkers(root) : null, cases: args.markers ? collectCaseRefs(root) : null }),
+    checkTraceability({ root, change: args.change, markers: args.markers ? collectMarkers(root) : null }),
     ['markers'],
   );
 }

@@ -62,30 +62,6 @@ When the file is missing, the agent SHALL draft it from the project's instructio
 - **WHEN** the agent has shown the draft and the developer has not answered yet
 - **THEN** `openspec/test-commands.md` does not exist
 
-### Requirement: The file is proposed right after the Main round
-On a `clarify` change stamped with kit version 0.7.0 or later, when `openspec/test-commands.md` is missing, the agent SHALL propose the file as soon as the Main round is closed, before the proposal is written, in the same message as the project tool list when that list is missing too. Changes on `lean`, `clarify-ai-qa` and `clarify-qa` get no proposal during planning.
-
-#### Scenario: First change of a project
-- **GIVEN** a project without `openspec/test-commands.md` and a change stamped 0.7.0 whose Main round has just been closed
-- **WHEN** the agent goes on
-- **THEN** it shows the draft of the file and waits for the developer before it writes the proposal
-
-#### Scenario: File already exists
-- **GIVEN** a project whose `openspec/test-commands.md` exists, with commands or with `none`
-- **WHEN** the Main round of a change is closed
-- **THEN** the agent does not propose the file
-
-#### Scenario: Test-case schema change
-- **GIVEN** a project without `openspec/test-commands.md` and a `clarify-qa` change whose Main round is confirmed
-- **WHEN** the agent goes on
-- **THEN** it writes the proposal without proposing the file
-
-#### Scenario: Tool list and commands in one message
-- **GIVEN** a project with neither `openspec/project-tools` nor `openspec/test-commands.md`
-- **WHEN** the Main round of a change stamped 0.7.0 is closed
-- **THEN** the agent proposes both in one message and asks once
-- **AND** it runs the early start check after the developer's answer, before the proposal
-
 ### Requirement: Expected duration is written once
 The expected duration of a command SHALL come from the project's instructions or from the developer's words at the confirmation. When it is unknown, the command has no duration. The agent SHALL NOT run the project's tests to measure it when it drafts the file, and the kit SHALL NOT update a duration from real runs.
 
@@ -194,3 +170,22 @@ A change without the kit version stamp, or stamped below 0.7.0, SHALL be planned
 - **GIVEN** a change stamped 0.6.1 in a project without `openspec/test-commands.md`
 - **WHEN** its Main round is closed
 - **THEN** the agent writes the proposal without proposing the file
+
+### Requirement: The test-commands file is proposed right after the Main round
+On a `clarify` change stamped with kit version 0.7.0 or later, when `openspec/test-commands.md` is missing, the agent SHALL propose the file as soon as the Main round is closed, before the proposal is written, in the same message as the project tool list when that list is missing too. Changes on `lean` get no proposal during planning.
+
+#### Scenario: First change of a project
+- **GIVEN** a project without `openspec/test-commands.md` and a change stamped 0.7.0 whose Main round has just been closed
+- **WHEN** the agent goes on
+- **THEN** it shows the draft of the file and waits for the developer before it writes the proposal
+
+#### Scenario: File already exists
+- **GIVEN** a project whose `openspec/test-commands.md` exists, with commands or with `none`
+- **WHEN** the Main round of a change is closed
+- **THEN** the agent does not propose the file
+
+#### Scenario: Tool list and commands in one message
+- **GIVEN** a project with neither `openspec/project-tools` nor `openspec/test-commands.md`
+- **WHEN** the Main round of a change stamped 0.7.0 is closed
+- **THEN** the agent proposes both in one message and asks once
+- **AND** it runs the early start check after the developer's answer, before the proposal

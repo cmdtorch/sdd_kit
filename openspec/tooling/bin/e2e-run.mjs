@@ -6,12 +6,12 @@
 //   node openspec/tooling/bin/e2e-run.mjs --change <name> --state
 // Reads e2e.md of the change (the "Tests:" folder and "Start:"), runs `npx playwright test --reporter=json
 // --workers=2 [files] [args]` in the test folder (with E2E_BASE_URL set when the developer starts the application), and appends
-// the run to <change>/e2e-runs.json: the result of each test with the @case / @scenario references above it,
+// the run to <change>/e2e-runs.json: the result of each test with the @scenario references above it,
 // the retries setting, the durations of the run and of each test (written only to the file, never printed),
 // and the fingerprints of the project (lib/e2e-runs.mjs). Playwright's exit code is passed through: a run
 // with a failing test is still recorded.
 // Files: only the change's E2E test files run. Without a file or folder argument after `--` the script selects
-// them itself: the files of the test folder that reference (@case / @scenario) an item of the change that needs
+// them itself: the files of the test folder that reference (@scenario) an item of the change that needs
 // E2E (lib/e2e-items.mjs, the items of check-e2e's coverage), each passed as an exact pattern of its path from
 // the project root, `/(?:^|\/)<escaped path>$/` such as `/(?:^|\/)e2e\/export\.spec\.ts$/` (Playwright reads a
 // plain name as an unanchored, case-insensitive regular expression, so `export.spec.ts` would also run
@@ -28,10 +28,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from '../lib/report.mjs';
-import { findRoot, changeDir, changeSchema, readChangeFile } from '../lib/project.mjs';
+import { findRoot, changeDir, readChangeFile } from '../lib/project.mjs';
 import { parseE2eRecord, E2E_FILE, SKIPPED, MODES } from '../lib/e2e-record.mjs';
 import { normFolder, projectState, stateId, parsePlaywrightReport, withRefs, appendRun } from '../lib/e2e-runs.mjs';
-import { e2eItems, e2eTestFiles, refKeyword } from '../lib/e2e-items.mjs';
+import { e2eItems, e2eTestFiles, itemReference } from '../lib/e2e-items.mjs';
 
 const NAME = 'sdd-kit e2e-run';
 const WORKERS_ENV = 'E2E_WORKERS';
@@ -44,7 +44,7 @@ const USAGE = `Usage: e2e-run.mjs --change <name> [--root <dir>] [-- <playwright
 
 Runs \`npx playwright test --reporter=json --workers=2\` in the E2E test folder named in ${E2E_FILE} and
 records the run in the change's e2e-runs.json. Only the change's E2E test files run: the script selects the
-files of the folder that reference (@case / @scenario) a case or scenario of the change that needs E2E and
+files of the folder that reference (@scenario) a scenario of the change that needs E2E and
 passes each as an exact pattern of its path from the project root, /(?:^|\\/)<escaped path>$/
 (e2e/export.spec.ts: /(?:^|\\/)e2e\\/export\\.spec\\.ts$/), so a file with a similar name or in another
 folder does not run, before the arguments after \`--\`. Options after \`--\` (such as -g "<title>" or
@@ -149,8 +149,8 @@ console.log(
   `${NAME}: ${run.tests.length} test(s): ${count('passed')} passed, ${count('failed')} failed, ${count('skipped')} skipped; retries ${run.retries ?? 'unknown'}; state ${stateId(run.appState)}`,
 );
 for (const t of run.tests.filter((x) => x.status === 'failed')) console.log(`  FAILED ${t.file}:${t.line} ${t.title}`);
-const unreferenced = run.tests.filter((t) => !t.refs.cases.length && !t.refs.scenarios.length);
-if (unreferenced.length) console.log(`  ${unreferenced.length} test(s) carry no @case / @scenario reference`);
+const unreferenced = run.tests.filter((t) => !t.refs.scenarios.length);
+if (unreferenced.length) console.log(`  ${unreferenced.length} test(s) carry no @scenario reference`);
 if (run.retries !== 0) console.log(`  retries must be 0: set "retries: 0" in the Playwright config`);
 console.log(`${NAME}: run recorded in ${relative(root, file)}`);
 process.exit(code);
@@ -160,14 +160,12 @@ process.exit(code);
  * reference an item of the change that needs E2E. Ends the script when there is none.
  */
 function changeFiles() {
-  const { items } = e2eItems(root, args.change, record, changeSchema(root, args.change));
+  const { items } = e2eItems(root, args.change, record);
   const found = e2eTestFiles(root, folder, items).map((f) => exactPattern(f.file));
   if (found.length) return found;
-  const reference = items.length
-    ? `"${refKeyword(items[0].kind)} ${items[0].capability} :: ${items[0].name}"`
-    : '"@case <capability-path> :: <case name>" or "@scenario <capability-path> :: <Scenario name>" of a case or scenario that needs E2E';
+  const reference = items.length ? `"${itemReference(items[0])}"` : '"@scenario <capability-path> :: <Scenario name>" of a scenario listed for E2E';
   fail(
-    `no test in ${folder}/ references a case or scenario of the change that needs E2E: write the change's E2E tests in ${folder}/ with ${reference} above each test; Playwright was not started and no run is recorded`,
+    `no test in ${folder}/ references a scenario of the change that needs E2E: write the change's E2E tests in ${folder}/ with ${reference} above each test; Playwright was not started and no run is recorded`,
   );
 }
 

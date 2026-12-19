@@ -53,9 +53,9 @@ describe('after the Main round: who gets the step', () => {
     assert.match(commandsFile(), /When the developer declines, write the single line `none` and do not propose the file in a later change/);
   });
 
-  // @scenario workflow/test-commands :: Test-case schema change
-  test('a change on a test-case schema writes the proposal without proposing the file', () => {
-    assert.match(afterMain(), /A `lean` change, a change on `clarify-ai-qa` or `clarify-qa`, and a change stamped below 0\.7\.0 or without the stamp get none of these steps: write the proposal right after the Main round, propose no project file during planning/);
+  test('a lean change and an older change write the proposal without proposing the file', () => {
+    assert.match(afterMain(), /A `lean` change and a change stamped below 0\.7\.0 or without the stamp get none of these steps: write the proposal right after the Main round, propose no project file during planning/);
+    assert.doesNotMatch(afterMain(), /clarify-ai-qa|clarify-qa/);
   });
 
   // @scenario workflow/test-commands :: Change stamped 0.6.1
@@ -154,9 +154,10 @@ describe('the early start check right after the Main round', () => {
     assert.match(s, /When the instructions name no start command or no address, skip the check without a question/);
   });
 
-  // @scenario workflow/environment-check :: Test-case schema change
-  test('a test-case schema change has no early check; the check stays at the start of apply', () => {
-    assert.match(afterMain(), /propose no project file during planning, and leave the start check to the beginning of apply \(`openspec\/protocols\/apply\.md` §4\)/);
+  // @scenario workflow/environment-check :: Lean change keeps the check at the start of apply
+  test('a lean change has no early check; the check stays at the start of apply', () => {
+    assert.match(afterMain(), /A `lean` change and a change stamped below 0\.7\.0 or without the stamp get none of these steps: .* leave the start check to the beginning of apply \(`openspec\/protocols\/apply\.md` §4\)/);
+    assert.match(flat(protocol('apply.md')), /every other change \(a `lean` change, an older stamp\) runs the start check here/);
   });
 
   // @scenario workflow/environment-check :: Meta-repository

@@ -53,8 +53,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - `lean` is for small, clear changes: no question rounds. If writing this
         proposal would require you to guess user-visible behaviour, business rules
         or scope, stop and recommend the `clarify` schema instead.
@@ -189,8 +189,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - Each THEN/AND must describe an observable outcome a test can assert.
       - Spec text carries no change-local IDs or tags.
       - Scenario names are unique within a capability and stay stable: tests
@@ -216,8 +216,8 @@ artifacts:
       Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
       stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
       `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-      it differs from these rules, it applies. Earlier changes and the
-      `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+      it differs from these rules, it applies. Earlier changes keep these
+      rules.
 
       1. List EVERY scenario of every delta spec in this change, using the exact
          capability path, requirement name and scenario name, under Scenario
@@ -229,9 +229,9 @@ artifacts:
       4. A `manual` row only when the check cannot be automated or the function
          is dangerous (money, many users or records at once, irreversible
          deletion or change; testing.md section 1). Its Manual reason column
-         starts with `cannot be automated:` or `dangerous:`; effort is never a
-         reason. A dangerous scenario also gets a unit or integration row (or an
-         E2E test). Manual checks go to QA after the archive, not into tasks.
+         starts with `cannot be automated:` or `dangerous:`; difficulty or effort
+         is never a reason: automate such a check. A dangerous scenario also gets
+         a unit or integration row (or an E2E test). Manual checks go to QA after the archive, not into tasks.
       5. End the Environment section with `Running application: yes` (checks
          through the running stack, or the E2E stage) or
          `Running application: no`.
@@ -308,8 +308,8 @@ artifacts:
       - Changes stamped 0.6.0 or later: on a change on `clarify` or `lean`
         stamped with kit version 0.6.0 or later (`x-sdd-kit` in its
         `.openspec.yaml`), follow `openspec/protocols/planning.md` first; where
-        it differs from these rules, it applies. Earlier changes and the
-        `clarify-ai-qa` and `clarify-qa` schemas keep these rules.
+        it differs from these rules, it applies. Earlier changes keep these
+        rules.
       - Read verification-plan.md. Every scenario in its Scenario coverage table
         must be covered by at least one task.
       - Each task group that adds behaviour starts with its test task (TDD) that

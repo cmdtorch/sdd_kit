@@ -167,13 +167,6 @@ describe('planning goes on without a command', { skip: cliSkipReason() }, () => 
     ends(stop(root));
   });
 
-  // @scenario workflow/planning-flow :: Change on a test-case schema is not continued
-  test('a clarify-qa change is not continued', () => {
-    const root = project();
-    proposalWritten(root, { schema: 'clarify-qa' });
-    ends(stop(root));
-  });
-
   // @scenario workflow/planning-flow :: Older change is not continued
   test('a change stamped 0.5.0 is not continued', () => {
     const root = project();

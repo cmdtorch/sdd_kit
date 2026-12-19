@@ -1,10 +1,10 @@
 <!-- sdd-kit: managed file. Do not edit; local changes are overwritten on kit update. -->
 # UI inventory protocol
 
-Applies to changes on all four kit schemas (`clarify`, `clarify-ai-qa`, `clarify-qa`, `lean`) whose
-`sources/ui/` folder holds at least one screenshot: the change is then in **UI mode**. Screenshots exported from
-the design tool are requirement sources. Before the first questions the AI lists what the screens offer, every
-element gets a decision, and every element the change builds gets a scenario. A button on the mockup that no
+Applies to changes on the `clarify` and `lean` schemas whose `sources/ui/` folder holds at least one
+screenshot: the change is then in **UI mode**. Screenshots exported from the design tool are requirement sources.
+Before the first questions the AI lists what the screens offer, every element gets a decision, and every element
+the change builds gets a scenario. A button on the mockup that no
 requirement mentions is asked about before the proposal, not found by QA.
 
 Without a screenshot nothing here applies except the mockups question (§1), and every workflow behaves as
@@ -12,7 +12,7 @@ without this protocol. When every
 screenshot is deleted, UI mode is off again and `ui-inventory.md` is ignored.
 
 **`ui-inventory.md` is the source of truth for the UI.** Decisions about an element made in chat count only
-once they are in the inventory (and, on the clarify family, in an answer in `clarifications.md`).
+once they are in the inventory (and, on `clarify`, in an answer in `clarifications.md`).
 
 ---
 
@@ -149,7 +149,7 @@ fingerprint (§7). Never copy a fingerprint without opening the image.
 Every element has exactly one decision. `Not yet defined` and an empty cell are not decisions: they block the
 next artifact.
 
-| Decision | Means | Source on the clarify family | Scenario |
+| Decision | Means | Source on `clarify` | Scenario |
 |---|---|---|---|
 | `in scope` | the change builds it | `[desc]`, a registered `[D<n>]` or an answered `[Q<n>]`; a `[U<n>]` alone is not enough | required |
 | `mock` | a stub now, the real work later | an answered `[Q<n>]` of a confirmed round | required; it states what the user sees (§6) |
@@ -163,7 +163,7 @@ next artifact.
 - Out of scope, decoration and mock are the developer's call, never yours.
 - On `lean` the Source column stays `—`: you record the decisions yourself (§9).
 
-## 5. The Main round (clarify family)
+## 5. The Main round (`clarify`)
 
 1. Register every screenshot (§2) and read `sources/ui/screens.md` if it exists.
 2. Open every screenshot and write `ui-inventory.md` with all screens and elements, decisions still empty.
@@ -190,7 +190,7 @@ next artifact.
 The proposal is blocked until every element has a decision backed as §4 says. Cite the screenshots where they
 ground a statement, e.g. "Export button on the orders list [Q3][U1]".
 
-## 6. Specs and test cases
+## 6. Specs
 
 - Every `in scope` and `mock` element names, in its `Scenarios` cell, one or more scenarios of the change's
   delta specs that cover it, with the exact capability path and scenario name. Fill the cells right after the
@@ -198,12 +198,6 @@ ground a statement, e.g. "Export button on the orders list [Q3][U1]".
   `verification-plan.md`) and the archive are blocked. If no scenario covers an element, add one to the specs.
 - **Mock scenarios state what the user sees** and what does not happen: "**THEN** the message "Sharing is
   coming soon" is shown **AND** nothing is shared" — not just "nothing happens". The spec reviewer judges this.
-- **Test-case schemas:** on a change stamped 0.9.0 or later at least one test case under a scenario that a built
-  element names carries the `e2e` label, alone or with others (`automated, e2e`): the case of its main path. Its
-  other cases follow the `e2e` label rule (`openspec/protocols/test-cases.md` §2), so a boundary value under it is
-  `automated` only. On a change stamped below 0.9.0 or without the stamp every test case under such a scenario
-  carries it. `check-test-cases` reports a scenario without an `e2e` case (on earlier changes: a case without
-  the label).
 
 ## 7. Late, replaced and deleted screenshots
 
@@ -271,7 +265,7 @@ those questions is never blocked; the next artifact and the archive are, until t
 | Before | What must hold |
 |---|---|
 | the Main round questions | `ui-inventory.md` exists |
-| `proposal.md`, a spec file, `test-cases.md` (`lean`: the proposal and the specs) | only accepted files in `sources/ui/`; every screenshot registered and in the inventory with a matching fingerprint, no deleted one listed; screens, variants and decisions well formed; decisions backed (§4); `[U<n>] <element>` citations name an element on that screenshot; `lean`: the proposal names every element |
+| `proposal.md`, a spec file | only accepted files in `sources/ui/`; every screenshot registered and in the inventory with a matching fingerprint, no deleted one listed; screens, variants and decisions well formed; decisions backed (§4); `[U<n>] <element>` citations name an element on that screenshot; `lean`: the proposal names every element |
 | `design.md` (`lean`: `verification-plan.md`) | the above, and every `in scope` / `mock` element names existing scenarios |
 | `verification-plan.md`, `tasks.md` | the above, and a `## Screens` row for every screen with a built element |
 | the archive | all of the above, and every task naming a screen in backticks links its screenshot |
@@ -283,7 +277,7 @@ the gates.
 Right after a write, without blocking it, the artifact feedback hook shows you the errors of the check:
 
 - after `ui-inventory.md` — the checks before the proposal (formats, registration, fingerprints, screens,
-  variants, decisions). On the clarify family, decisions and their sources may wait for the answers of the
-  current round; fix the rest now.
+  variants, decisions). On `clarify`, decisions and their sources may wait for the answers of the current
+  round; fix the rest now.
 - after `tasks.md` — the errors in `tasks.md` itself, including tasks that name a screen in backticks and
   link none of its screenshots. Fix them now instead of at the archive.

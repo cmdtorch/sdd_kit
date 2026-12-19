@@ -440,15 +440,15 @@ describe('new planning rules: the clarifications file (check-answers)', () => {
     assertCaught(run.answers(root, { artifact: 'proposal' }), /summary is not confirmed/);
   });
 
-  // @scenario questions/depth :: Test-case schema keeps its depth names
-  test('a change created with 0.6.0 on clarify-qa keeps its depth names and its rules', () => {
-    const root = newRulesProject({ schema: 'clarify-qa', clar: null });
-    plant(root, CLAR, 'Depth: Standard', 'Depth: Comprehensive');
-    const r = run.answers(root);
-    assert.deepEqual(depthFindings(r), []);
-    assert.equal(r.ok, true, JSON.stringify(r.findings));
-    plantFirstSummary(root, '');
-    assertCaught(run.answers(root, { artifact: 'proposal' }), /summary is not confirmed/);
+  test('a change on a removed test-case schema is no longer checked: only clarify has question rounds', () => {
+    for (const schema of ['clarify-qa', 'clarify-ai-qa']) {
+      const root = newRulesProject({ schema, clar: null });
+      for (const fn of [run.answers, run.grounding]) {
+        const r = fn(root);
+        assert.equal(r.skipped, true, `${schema}: ${JSON.stringify(r)}`);
+        assert.match(r.reason, /only in "clarify"\)$|applies to "clarify"\)$/, schema);
+      }
+    }
   });
 
   // @scenario questions/recommendations :: Recommendation in the file

@@ -7,17 +7,11 @@ import { dirname, join, resolve } from 'node:path';
 import { parseYaml } from './yaml.mjs';
 
 /** Schemas with the question rounds of `clarify` (and its gates, grounding and checks). */
-export const CLARIFY_FAMILY = ['clarify', 'clarify-ai-qa', 'clarify-qa'];
-/** Schemas with the test-cases stage between the specs and the design. */
-export const TEST_CASE_SCHEMAS = ['clarify-ai-qa', 'clarify-qa'];
+export const CLARIFY_FAMILY = ['clarify'];
 export const KIT_SCHEMAS = [...CLARIFY_FAMILY, 'lean'];
 
 export function isClarifyFamily(schema) {
   return CLARIFY_FAMILY.includes(schema);
-}
-
-export function hasTestCases(schema) {
-  return TEST_CASE_SCHEMAS.includes(schema);
 }
 
 /** Nearest directory (from `start` upwards) that contains `openspec/`; null if none. */
@@ -93,7 +87,6 @@ export function isKitSchema(schema) {
 export const ARTIFACT_FILES = {
   'clarifications.md': 'clarifications',
   'proposal.md': 'proposal',
-  'test-cases.md': 'test-cases',
   'design.md': 'design',
   'verification-plan.md': 'verification-plan',
   'tasks.md': 'tasks',
@@ -223,7 +216,7 @@ export function usesSubagents(root, name) {
 
 /** First kit version whose `clarify` and `lean` changes follow the planning rules of openspec/protocols/planning.md. */
 export const NEW_PLANNING_VERSION = '0.6.0';
-/** Schemas that follow those rules; the test-case schemas keep the rounds and confirmations of questions.md. */
+/** Schemas that follow those rules. */
 export const NEW_PLANNING_SCHEMAS = ['clarify', 'lean'];
 
 /**

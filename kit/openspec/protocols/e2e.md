@@ -1,14 +1,12 @@
 <!-- sdd-kit: managed file. Do not edit; local changes are overwritten on kit update. -->
 # E2E stage protocol
 
-Applies to changes on all four kit schemas (`clarify`, `clarify-ai-qa`, `clarify-qa`, `lean`) that need E2E. The
-E2E stage is the last step of apply: after every task is done, the AI writes Playwright tests for the user paths
-through the web interface, runs them with the kit's script and fixes what fails. In UI mode it also compares
-every built screen with its screenshot. The archive gate waits until the stage is complete.
+Applies to changes on the `clarify` and `lean` schemas that need E2E. The E2E stage is the last step of apply:
+after every task is done, the AI writes Playwright tests for the user paths through the web interface, runs them
+with the kit's script and fixes what fails. In UI mode it also compares every built screen with its screenshot. The archive gate waits until the stage is complete.
 
 | Schema | Is the stage part of the workflow? |
 |---|---|
-| `clarify-ai-qa`, `clarify-qa` | yes, when the change needs E2E; the decision (`e2e.md`) is required, `Mode: skipped` when not needed |
 | `clarify` | optional: the Main round E2E question switches it on; no `e2e.md` means no E2E |
 | `lean` | optional: the AI asks before the implementation; no `e2e.md` means no E2E |
 
@@ -24,7 +22,7 @@ E2E applies only to a **web application in a monorepo**: the frontend and the ba
 repository. A mobile application, a backend-only change, and a frontend whose backend lives in another
 repository get no E2E (`Mode: skipped`).
 
-- **Clarify family.** The Main round asks it (`openspec/protocols/questions.md` §3), one question with the
+- **`clarify`.** The Main round asks it (`openspec/protocols/questions.md` §3), one question with the
   backend choice in its options, for example:
 
   ```markdown
@@ -38,8 +36,7 @@ repository get no E2E (`Mode: skipped`).
   ```
 
   Ask it on every change of a web application in a monorepo. Do not ask it when E2E cannot apply (mobile,
-  backend only, backend in another repository); on the test-case schemas record `Mode: skipped` for such a
-  change and say why in `Note:`.
+  backend only, backend in another repository).
 - **`lean`.** There are no question rounds: before the first task ask the developer the same question and
   record the answer in `e2e.md` at once (§2).
 - The answer maps to the mode: `real backend`, `stubbed backend` or `skipped`.
@@ -58,9 +55,10 @@ Note: —
 
 ## Scenarios
 - inventory/sale-export :: Successful export
+- inventory/sale-export :: Exported month is marked on the sales list
 
 ## Accepted cases
-- inventory/sale-export :: Export of a month with two sales — export service sandbox is down
+- inventory/sale-export :: Exported month is marked on the sales list — export service sandbox is down
 
 ## Screens
 | Screenshot | Result | Differences | Reason |
@@ -78,8 +76,8 @@ Note: —
 | `Tests:` | required unless skipped: the project folder of the E2E tests (§3). Only tests in it count as E2E tests |
 | `Start:` | required unless skipped: `command <cmd>` (the AI starts the application) or `developer at <url>` (§4) |
 | `Note:` | optional; for a skip, a short note that E2E was skipped on purpose and why, for whoever reads the change later |
-| `## Scenarios` | `clarify` and `lean` only: `- <capability-path> :: <Scenario name>`, the spec scenarios that get an E2E test (§6) |
-| `## Accepted cases` | `- <capability-path> :: <case or scenario name> — <reason>` (§8) |
+| `## Scenarios` | `- <capability-path> :: <Scenario name>`, the spec scenarios that get an E2E test (§6) |
+| `## Accepted cases` | `- <capability-path> :: <Scenario name> — <reason>`, a scenario listed under `## Scenarios` (§8) |
 | `## Screens` | UI mode only: one row per screenshot; `Result` is `no differences`, `differences` or `accepted` (reason required) (§9) |
 | `## No new run needed` | `- <state id> — <what changed>` (§10) |
 | `## Pruning` | archived changes only: `Status: done` or `postponed` and one entry per test (§13) |
@@ -139,8 +137,8 @@ Note: —
 
 - **Real backend.** The application runs on a **separate, empty test database**, never the developer's own.
   Each test creates the users and data it needs with the project's own means (fixtures, a seed script, a
-  service API) before its steps. Through the interface a test performs only the steps of its case: a case that
-  starts with a signed-in accountant creates the accountant first, then signs in.
+  service API) before its steps. Through the interface a test performs only the steps of its scenario: a scenario
+  that starts with a signed-in accountant creates the accountant first, then signs in.
 - **Stubbed backend.** The data lives in the stubs (Playwright route handlers or the project's mock server).
 - **Credentials never go into git.** A test creates its own password or reads it from an environment variable.
 - **No way to create data** (no fixtures, script or API): ask the developer how test data may be created before
@@ -152,42 +150,37 @@ On a change stamped 0.5.0 or later the E2E tests are written by a `task-implemen
 (`openspec/protocols/subagents.md` §8).
 
 - **What gets a test.** E2E checks what the tests below the interface cannot: that the frontend and the real
-  backend work together on the user's path.
-  - Test-case schemas: every case labelled `e2e` (alone or with other labels) in `test-cases.md`. On a change
-    stamped 0.9.0 or later the label is kept for the frontend with the real backend
-    (`openspec/protocols/test-cases.md` §2).
-  - `clarify` and `lean`: list the spec scenarios that get an E2E test under `## Scenarios` with their exact
-    capability path and name, and show the list to the developer before writing the tests.
-    - On a change stamped 0.9.0 or later, list a scenario only when it checks the frontend together with the real
-      backend:
-      - the main path of the feature ("Successful export": the paid sales of a month exported through the screen);
-      - access rights on a screen ("Storekeeper does not see the export button");
-      - data updated across screens ("Exported month is marked on the sales list").
+  backend work together on the user's path. List the spec scenarios that get an E2E test under `## Scenarios` with
+  their exact capability path and name, and show the list to the developer before writing the tests.
+  - On a change stamped 0.9.0 or later, list a scenario only when it checks the frontend together with the real
+    backend:
+    - the main path of the feature ("Successful export": the paid sales of a month exported through the screen);
+    - access rights on a screen ("Storekeeper does not see the export button");
+    - data updated across screens ("Exported month is marked on the sales list").
 
-      Never list field validation, boundary values, calculation variants, sorting or filters ("Export period
-      longer than a year is rejected"): they are tested below the interface, in backend tests or frontend
-      integration tests.
-    - On a change stamped below 0.9.0 or without the stamp, list every scenario that goes through the interface,
-      also "Export period longer than a year is rejected" when it shows an error message on the export screen.
+    Never list field validation, boundary values, calculation variants, sorting or filters ("Export period
+    longer than a year is rejected"): they are tested below the interface, in backend tests or frontend
+    integration tests.
+  - On a change stamped below 0.9.0 or without the stamp, list every scenario that goes through the interface,
+    also "Export period longer than a year is rejected" when it shows an error message on the export screen.
 - **One to three per capability** (changes stamped 0.9.0 or later). A capability usually needs one to three E2E
   tests. When more than three scenarios of one capability are listed, show the developer that capability's list
   with the reason each scenario needs E2E, before writing the tests, e.g.
   `inventory/sale-export :: Exported month is marked on the sales list — the sales list reads the export status from the backend`.
-  With three or fewer, show the list without a reason per scenario. On the test-case schemas the same list is shown
-  at the end of the test-cases stage (`openspec/protocols/test-cases.md` §2).
-- **A test follows its case.** It performs the case's Given, When and Then steps with the case's data, and
-  asserts every Then on what the user sees. A test without a case of its own is a helper.
+  With three or fewer, show the list without a reason per scenario.
+- **A test follows its scenario.** It performs the scenario's Given, When and Then steps with the test data of the
+  verification plan, and asserts every Then on what the user sees. A test without a listed scenario of its own is a
+  helper.
 - **References** go on the lines directly above the `test(...)` call (only blank, comment and decorator lines
   in between), with the placement rules of `openspec/protocols/testing.md` §3:
 
   ```ts
-  // @case inventory/sale-export :: Export of a month with two sales
+  // @scenario inventory/sale-export :: Successful export
   test('exports the two paid sales of March 2026', async ({ page }) => { /* ... */ });
   ```
 
-  Test-case schemas use `@case <capability-path> :: <case name>`; `clarify` and `lean` use
-  `@scenario <capability-path> :: <Scenario name>` for each listed scenario. A test outside the `Tests:` folder
-  (a unit test with the same reference) does not count as E2E coverage.
+  Each test references its listed scenario with `@scenario <capability-path> :: <Scenario name>`. A test outside
+  the `Tests:` folder (a unit test with the same reference) does not count as E2E coverage.
 - Put code shared by several tests (sign-in, data builders) in helper files of the folder. A change to a shared
   file makes every result invalid (§10), so keep each test's own steps in its own file where you can.
 
@@ -203,9 +196,8 @@ node openspec/tooling/bin/e2e-run.mjs --change <change> -- export.spec.ts    # w
 
 - **Only the change's E2E test files.** `e2e-run.mjs` runs only the change's E2E test files, which it selects
   itself, and never the whole E2E test folder, so the tests of other changes do not run. It selects the files of the
-  `Tests:` folder that hold a test referencing a case or scenario of the change (an `@case` of its `e2e` cases or an
-  `@scenario` of its listed scenarios) and passes each to Playwright as an exact pattern of its path from the
-  project root, `/(?:^|\/)<path>$/` with regular-expression characters escaped, so a file with a similar name or of
+  `Tests:` folder that hold an `@scenario` reference to a scenario the change lists for E2E and passes each to
+  Playwright as an exact pattern of its path from the project root, `/(?:^|\/)<path>$/` with regular-expression characters escaped, so a file with a similar name or of
   the same name in another folder does not run; they come before the arguments after `--`, and its first output line shows the command with them. Options after
   `--` (`-g "<title>"`, `--headed`, `--workers 4`) run within those files. Files or a title after `--` only narrow a
   run while failing tests are fixed (§8): a file or folder after `--` is run as given, with no file added. For
@@ -214,7 +206,7 @@ node openspec/tooling/bin/e2e-run.mjs --change <change> -- export.spec.ts    # w
   exact pattern `/(?:^|\/)e2e\/export\.spec\.ts$/`, so neither `login.spec.ts` nor a `bulk-export.spec.ts` nor an
   `orders/export.spec.ts` is run.
   When no file of the folder references the change, the script stops with an error that names the folder and the
-  reference to write; no run is recorded: write the reference above the test (§6) and run again. The archive check judges each case or scenario by the
+  reference to write; no run is recorded: write the reference above the test (§6) and run again. The archive check judges each listed scenario by the
   latest recorded run that holds its test (§10), so the runs of other changes are not needed.
 - It runs `npx playwright test --reporter=json` in the `Tests:` folder (arguments after `--` go to Playwright)
   with two workers, so the machine does not lag; the developer sets another number with `E2E_WORKERS` (`4`,
@@ -240,15 +232,15 @@ you make one run of the change's E2E test files afterwards (`openspec/protocols/
 - **At most three fix attempts per test**, in the application code or in how the test performs its steps. A
   flaky test is fixed like any failing one; each attempt counts. After the third failed attempt stop and show
   the developer the failure and what you tried.
-- **Change only how a step is performed** (selectors, waits), never what the test checks. When the case itself
-  seems wrong (it contradicts the spec, or expects 150.00 where the spec says 145.00), ask the developer which is
-  right, and change the case, the spec or the code only by the answer.
-- **Accepted cases.** The developer may accept a single case with a reason. Then:
+- **Change only how a step is performed** (selectors, waits), never what the test checks. When the test's
+  expectation itself seems wrong (it contradicts the spec, or expects 150.00 where the spec says 145.00), ask the
+  developer which is right, and change the test, the spec or the code only by the answer.
+- **Accepted cases.** The developer may accept a single listed scenario with a reason. Then:
   - list it under `## Accepted cases` as `- <capability-path> :: <name> — <reason>`, with the developer's reason;
   - keep its test in the project, marked as skipped (`test.skip(...)`), with the reason in a comment above it;
   - put it under "Not verified automatically" in `apply-report.md` (§12).
 
-  Every other case or listed scenario must pass. Until the change is archived, never skip, delete or weaken a test
+  Every other listed scenario must pass. Until the change is archived, never skip, delete or weaken a test
   that is not accepted (`openspec/protocols/testing.md` §7). After the archive an E2E test is deleted only in the
   pruning of its change, with the developer's consent (§13).
 
@@ -260,7 +252,7 @@ screenshot with the built screen. Without screenshots there is no visual check.
 1. **Snapshot steps.** Write steps in the test folder that open each screen at the screenshot's window size
    (a mobile variant at a mobile size) and in its state (an empty list, an error, a filled form), and save a
    snapshot with `page.screenshot({ path })` into the system temporary folder (`os.tmpdir()`), never into git.
-   They carry no `@case` or `@scenario` reference; run them through `e2e-run.mjs` like any test.
+   They carry no `@scenario` reference; run them through `e2e-run.mjs` like any test.
 2. **Compare by looking** at the screenshot and the snapshot together. A difference is:
    - a missing or extra element;
    - a different constant text (titles, labels, buttons, messages);
@@ -280,8 +272,7 @@ screenshot with the built screen. Without screenshots there is no visual check.
 
 The stage completes by itself, without a confirmation, when the archive checks of `check-e2e` pass:
 
-- every `e2e` case (test-case schemas) or listed scenario (`clarify`, `lean`) has a test in the `Tests:` folder
-  that references it (checked only before the archive: no check reports a test the pruning of an archived change
+- every listed scenario has a test in the `Tests:` folder that references it (checked only before the archive: no check reports a test the pruning of an archived change
   deleted, §13);
 - its latest recorded result is `passed`, or it is under `## Accepted cases`; every run used was made with
   `retries: 0`;
@@ -312,8 +303,8 @@ When the change does not need E2E, the developer skips it on purpose, or Playwri
 - write no E2E test, set `Mode: skipped`, and add a `Note:` when it helps a later reader (e.g.
   `Note: skipped on purpose by the developer`, `Note: Playwright not allowed`);
 - tell the developer that E2E was skipped;
-- the test cases and the tests below the interface stay as they are; the archive is not blocked by the stage;
-- put every case labelled `e2e` under "Not verified automatically" in `apply-report.md` (§12): at the end of the
+- the tests below the interface stay as they are; the archive is not blocked by the stage;
+- put every scenario listed for E2E in `e2e.md` under "Not verified automatically" in `apply-report.md` (§12): at the end of the
   implementation, or at the end of the stage when E2E is skipped during it. When E2E was switched off or skipped
   after a failed start check, the entries carry the developer's choice as `Consent:`
   (`openspec/protocols/apply.md` §4).
@@ -325,12 +316,12 @@ At the end of the stage (or of the implementation, when E2E is skipped) update `
 
 - every accepted case goes under "Not verified automatically" in `apply-report.md` with its reason and a `Consent:`
   line with the developer's acceptance, so it is not asked again at the end;
-- when E2E is skipped, every case labelled `e2e` goes there too, with the reason (e.g. "E2E switched off" or
+- when E2E is skipped, every scenario listed for E2E goes there too, with the reason (e.g. "E2E switched off" or
   "tests were not run" and the cause); entries without a `Consent:` line go into the consent list
   (`openspec/protocols/apply.md` §8).
 
 A change without the kit version stamp (`x-sdd-kit` in `.openspec.yaml`) has no `apply-report.md`: list these
-cases for the developer as manual checks for QA, by capability and name, with the steps and the expected outcome.
+scenarios for the developer as manual checks for QA, by capability and name, with the steps and the expected outcome.
 
 ## 13. Pruning after the archive
 
@@ -349,8 +340,8 @@ node openspec/tooling/bin/e2e-prune.mjs --change archive/2026-11-20-sale-export
 ```
 
 - The script lists the tests the change's runs recorded in `e2e-runs.json` (file and title) that still exist in
-  the `Tests:` folder, each with its kind (`test`, `snapshot step`, `accepted`), its `@case` / `@scenario`
-  references and their coverage below the interface. It changes no file.
+  the `Tests:` folder, each with its kind (`test`, `snapshot step`, `accepted`), its `@scenario` references
+  and their coverage below the interface. It changes no file.
 - A test no run of the change recorded (a sign-in test written outside the kit, a test of another change) is not
   the change's test: never offer it.
 - Compare the list with the folder. A test of the change that is missing from the list (renamed since its run)
@@ -360,8 +351,8 @@ node openspec/tooling/bin/e2e-prune.mjs --change archive/2026-11-20-sale-export
 
 ### 13.2 Left for later and accepted cases
 
-- **Left for later.** A test whose file holds a test that references a case or scenario of an open change is in
-  neither group, and its file is not changed: the script lists it under "Left for later" with the open change.
+- **Left for later.** A test whose file holds a test that references a scenario of an open change is in neither
+  group, and its file is not changed: the script lists it under "Left for later" with the open change.
   Name it to the developer and record it as `later`. `/sdd:e2e-prune` offers it again once no open change holds a
   test in its file.
 - **Accepted cases.** The skipped test of an accepted case (§8) is in neither group: neither deleted nor tagged.
@@ -372,9 +363,9 @@ node openspec/tooling/bin/e2e-prune.mjs --change archive/2026-11-20-sale-export
 - **keep**: the tests of the main path of each capability, usually one to three per capability.
 - **delete**: every other test. An access-rights or cross-screen test that is not the main path goes under delete
   with its coverage, like any other test.
-- **Coverage.** For each test under delete, name the tests below the interface that cover the same case: the
-  script lists them (`covered by <file>:<line>`), or says "not covered". Only a test outside the `Tests:` folder
-  that carries the same `@case` or `@scenario` reference covers it: a backend test of the same behaviour without
+- **Coverage.** For each test under delete, name the tests below the interface that cover the same scenario:
+  the script lists them (`covered by <file>:<line>`), or says "not covered". Only a test outside the `Tests:` folder
+  that carries the same `@scenario` reference covers it: a backend test of the same behaviour without
   the reference, or another E2E test with the reference, does not.
 - Snapshot steps of the visual check (§9) are always under delete, without a coverage entry and without a separate
   consent: they are deleted together with the agreed tests.
@@ -414,10 +405,10 @@ When the developer agrees, delete the agreed tests and the snapshot steps:
 
 Every kept test gets the Playwright tag `@regression`, in its title or in its `tag` option; a test that already
 carries it is left as it is. A test the developer does not let go is kept and tagged too. Never change what a kept
-test checks or its `@case` / `@scenario` reference.
+test checks or its `@scenario` reference.
 
 ```ts
-// @case inventory/sale-export :: Export of a month with two sales
+// @scenario inventory/sale-export :: Successful export
 test('exports the two paid sales of March 2026', { tag: '@regression' }, async ({ page }) => { /* ... */ });
 ```
 
