@@ -40,6 +40,16 @@ Upgrading from 0.11.0: team lead, in each project:
    (`schema: clarify` in its `.openspec.yaml`) and delete its `test-cases.md`. Then run the update again.
 3. Review the diff and commit it.
 
+**Repository only (not shipped in the kit):** a maintainers' session profiler.
+
+- The repository has a maintainers' session profiler, `profiler/profile.mjs` (`report` and `compare`, see
+  `CONTRIBUTING.md`, "Profiling a change"). It is not shipped in the kit: nothing changes in an installed project.
+- The profiler counts the wait for an answer to the agent's question tool (`AskUserQuestion`) as waiting for a human
+  or a break, not as tool time.
+- The profiler counts the pause until a task notification as the new kind `background`, counts task-runner tasks
+  named with `test` (`mise run be:test`, `make test`) as test runs, takes a project's own test command with
+  `--test-command <prefix>` (repeatable), and follows symbolic links to project folders in the logs folder.
+
 ## 0.11.0 — 2026-12-15
 
 Apply runs only the change's own tests. At the end of apply the kit used to run the project's full test suite; in a
