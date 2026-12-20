@@ -65,7 +65,10 @@ goes on with the next feature and exits with 0.
      chat, which gets the chat reply. When every planning artifact is done or skipped, the bench sends
      `/openspec-apply-change <change>` in a new session.
    - After planning, the first that applies: open tasks, no `apply-report.md`, `/openspec-verify-change <change>`,
-     `/openspec-archive-change <change>`, then a message to fix what blocks the archive.
+     `/openspec-archive-change <change>`, then a message to fix what blocks the archive. A message that is not a
+     slash command answers the agent's last message, like a chat question: the first matching
+     `## After planning` entry, else the bench's message with `Where a choice is open, take your recommendation.`
+     added.
 5. The feature ends when the change is archived, or stops at a limit or an agent error.
 6. The bench copies the acceptance tests into the copy, runs them and writes the grade. Then it keeps the session
    logs and writes the profile.
@@ -103,9 +106,9 @@ committed. A run folder holds:
 
 - `summary.md` and `summary.json`: the kit label, the model and, per feature, the verdict, the elapsed minutes and
   the tokens (all kinds summed) of its profile, its cost in USD and the stop reason.
-- `<feature id>/run.log`: each message sent, each turn's session id, cost and end time, each answer with its
-  source (`file`, `recommendation` or `first option`), the setup commands, the acceptance runs and the end
-  (`end: archived` or `stop: <reason>`).
+- `<feature id>/run.log`: each message sent, each turn's session id, cost, session total and end time, each answer
+  and chat reply with its source (`file`, `recommendation` or `first option`), the setup commands, the acceptance
+  runs and the end (`end: archived` or `stop: <reason>`).
 - `<feature id>/grade.json`: `feature`, `change`, `archived`, `tasks: { done, total }`, `stopped` (`none`,
   `setup`, `agent-error`, `cost`, `time` or `turns`), `acceptance: { passed, total, failed }` and `verdict`. The
   verdict is `pass` when the change is archived, every task is done and every acceptance test passes (at least one).
@@ -124,7 +127,9 @@ agent and never call a model.
 
 Each feature has limits, checked after each turn (a running turn is never cut):
 
-- Cost: the sum of the costs the CLI reports for the feature's turns reaches `--max-cost` (default 40 USD).
+- Cost: the sum of the feature's turn costs reaches `--max-cost` (default 40 USD). The CLI reports the total of
+  the whole session so far, so a turn costs that total minus the total of the previous turn of the same session
+  (the whole total on the first turn of a session).
 - Time: the time since the feature's first agent call reaches `--max-minutes` (default 120).
 - Turns: the turns of one stage (planning, apply, verify, archive) reach `--max-turns` (default 40).
 
@@ -178,6 +183,11 @@ the repository.
 
    ### consent
    Answer text: I agree to all of them.
+
+   ## After planning
+
+   ### playwright, run
+   Answer text: 1A, 2A
    ```
 
    - An entry is a `### ` heading with comma-separated match words. Every word must appear in the text, as a part
@@ -185,10 +195,14 @@ the repository.
    - `## Questions` entries answer blank `[Answer]:` lines of `clarifications.md`; they match the question title.
      `Answer: <words>` picks the first option that holds every word (all such options for a
      `(select all that apply)` question). `Answer text: <text>` writes `X` and the text.
-   - `## Chat` entries answer a question in the chat; they match the agent's last message. The reply is the answer
-     text, or the answer words.
+   - `## Chat` entries answer a question in the chat during planning; they match the agent's last message. The
+     reply is the answer text, or the answer words.
+   - `## After planning` entries do the same after planning (apply, verify, archive). They are a section of their
+     own because a planning entry such as `### consent` also matches apply messages and would give a wrong reply
+     there.
    - Without a matching entry, a question gets the option marked recommended, else the first option. A chat
-     question gets `Use your recommendation and go on.` The source of each answer is in `run.log`.
+     question in planning gets `Use your recommendation and go on.`; after planning, the bench's own message with
+     `Where a choice is open, take your recommendation.` added. The source of each answer is in `run.log`.
    - The file is optional, but a run should be decided by the file, not by recommendations. Look at the `run.log`
      of a first run and add entries for the questions that fell back.
 4. Write the hidden acceptance tests in `acceptance/`: `*.test.mjs` files run with `node --test` (use

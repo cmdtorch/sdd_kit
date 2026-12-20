@@ -15,19 +15,29 @@
 //                                    ids in order of first use; `log` is the path of `<outDir>/run.log`
 //
 // The state of one feature: the stage (`planning`, `apply`, `verify`, `archive`), the session id, the turns per
-// stage, the cost sum, the time of the first agent call and the commands sent. After each turn, in this order: a
-// non-zero exit or no session id stops the feature as `agent-error`; an archived change ends it; the cost sum and
-// the time since the first call are checked against the limits; then the next message is picked, and a stage whose
-// turns already reached `--max-turns` stops the feature as `turns`. A running turn is never cut.
+// stage, the last total cost per session, the cost sum, the time of the first agent call and the commands sent.
+// After each turn, in this order: a non-zero exit or no session id stops the feature as `agent-error`; an archived
+// change ends it; the cost sum and the time since the first call are checked against the limits; then the next
+// message is picked, and a stage whose turns already reached `--max-turns` stops the feature as `turns`. A running
+// turn is never cut.
+//
+// The cost of a turn (spec bench/run "Turn cost"): the CLI's `total_cost_usd` is the total of the whole session so
+// far, so a turn costs that total minus the total of the previous turn of the same session id (the whole total on the
+// first turn of a session), never below 0. The cost sum adds the turn costs.
+//
+// After planning, a message that is not a slash command answers the agent's last message (spec bench/answers "The
+// chat reply after planning"): the first matching `## After planning` entry (never a `## Chat` entry: those are for
+// planning), else the message with ` Where a choice is open, take your recommendation.` added; the reply and its
+// source go into run.log.
 //
 // run.log lines start with an ISO time: `send [<stage>, new session|session <id>]: <message>` (later lines of the
-// message indented by two spaces), `turn [<stage> <n>]: session <id>, cost <usd> USD, exit <code>, end <time>`, the
-// answers and the chat reply with their sources (lib/answers.mjs), `setup: <command>` per setup step, and at the
-// end `stop: <reason>` or `end: archived` (without a time).
+// message indented by two spaces), `turn [<stage> <n>]: session <id>, cost <usd> USD (session total <usd> USD),
+// exit <code>, end <time>`, the answers and the chat replies with their sources (lib/answers.mjs),
+// `setup: <command>` per setup step, and at the end `stop: <reason>` or `end: archived` (without a time).
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerQuestions, chatReply } from './answers.mjs';
+import { answerQuestions, chatReply, withRecommendation } from './answers.mjs';
 import { runTurn } from './agent.mjs';
 import { setupProject } from './project.mjs';
 
@@ -110,8 +120,8 @@ function nextInPlanning({ dir, feature, result, log, env }) {
   return { message: `/openspec-apply-change ${feature.change}`, stage: 'apply', newSession: true };
 }
 
-/** The next message after a turn of apply, verify or archive. */
-function nextAfterPlanning({ dir, feature, stage, sent }) {
+/** The bench's own message after a turn of apply, verify or archive. */
+function plainAfterPlanning({ dir, feature, stage, sent }) {
   const c = feature.change;
   const state = changeState(dir, c);
   if (state.openTasks > 0) return { message: `Go on with the open tasks of ${c}.`, stage };
@@ -120,6 +130,18 @@ function nextAfterPlanning({ dir, feature, stage, sent }) {
   if (!sent.has('archive')) return { message: `/openspec-archive-change ${c}`, stage: 'archive', command: 'archive' };
   return { message: `Fix what blocks the archive of ${c}, then archive it.`, stage };
 }
+
+/** The next message after a turn of apply, verify or archive: a plain message answers the agent's last message. */
+function nextAfterPlanning({ dir, feature, stage, sent, result, log }) {
+  const next = plainAfterPlanning({ dir, feature, stage, sent });
+  if (next.command) return next;
+  const reply = chatReply(result ?? '', feature.answers.afterPlanning, withRecommendation(next.message));
+  log.line(reply.log);
+  return { ...next, message: reply.reply };
+}
+
+/** USD rounded to a millionth, so a difference of two totals prints without float noise. */
+const usd = (n) => Math.round(n * 1e6) / 1e6;
 
 export async function runFeature({ feature, source, kit, workDir, outDir, claude, model, limits, env = process.env }) {
   mkdirSync(outDir, { recursive: true });
@@ -163,15 +185,19 @@ export async function runFeature({ feature, source, kit, workDir, outDir, claude
   let sessionId = null;
   let message = startMessage(feature);
   let firstCall = null;
+  const sessionTotals = new Map();
 
   for (;;) {
     turns[stage] += 1;
     log.line(`send [${stage}, ${sessionId ? `session ${sessionId}` : 'new session'}]: ${message}`);
     if (firstCall === null) firstCall = Date.now();
     const turn = await runTurn({ command: claude, message, sessionId, model, cwd: dir, env });
-    result.cost += turn.cost;
+    const before = turn.sessionId ? (sessionTotals.get(turn.sessionId) ?? 0) : 0;
+    const turnCost = usd(Math.max(0, turn.cost - before));
+    if (turn.sessionId) sessionTotals.set(turn.sessionId, turn.cost);
+    result.cost = usd(result.cost + turnCost);
     log.line(
-      `turn [${stage} ${turns[stage]}]: session ${turn.sessionId ?? 'none'}, cost ${turn.cost} USD, exit ${turn.exitCode}, end ${new Date().toISOString()}`,
+      `turn [${stage} ${turns[stage]}]: session ${turn.sessionId ?? 'none'}, cost ${turnCost} USD (session total ${turn.cost} USD), exit ${turn.exitCode}, end ${new Date().toISOString()}`,
     );
     if (turn.exitCode !== 0 || !turn.sessionId) {
       log.line(`agent error: ${turn.exitCode !== 0 ? `exit code ${turn.exitCode}` : 'no session id'}\n${turn.output.trimEnd()}`);
@@ -189,7 +215,7 @@ export async function runFeature({ feature, source, kit, workDir, outDir, claude
     const next =
       stage === 'planning'
         ? nextInPlanning({ dir, feature, result: turn.result, log, env })
-        : nextAfterPlanning({ dir, feature, stage, sent });
+        : nextAfterPlanning({ dir, feature, stage, sent, result: turn.result, log });
     if (turns[next.stage] >= limits.maxTurns) return finish('turns');
     if (next.command) sent.add(next.command);
     if (next.newSession) sessionId = null;

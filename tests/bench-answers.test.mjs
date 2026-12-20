@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readAnswers, readFeature } from '../bench/lib/feature.mjs';
-import { answerQuestions, chatReply, DEFAULT_CHAT_REPLY } from '../bench/lib/answers.mjs';
+import { answerQuestions, chatReply, DEFAULT_CHAT_REPLY, withRecommendation } from '../bench/lib/answers.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'bench-answers-'));
 
@@ -49,7 +49,7 @@ test('readFeature reads the change, the schema, the depth and the request', () =
   assert.equal(feature.schema, 'clarify');
   assert.equal(feature.depth, 'medium');
   assert.equal(feature.request, 'Tasks get an optional due date.\nGET /api/tasks?overdue=true lists the overdue ones.');
-  assert.deepEqual(feature.answers, { questions: [], chat: [] });
+  assert.deepEqual(feature.answers, { questions: [], chat: [], afterPlanning: [] });
 });
 
 test('readFeature of a lean feature has no depth', () => {
@@ -97,6 +97,7 @@ test('readAnswers reads a question entry with its match words and answer words',
   assert.deepEqual(answers, {
     questions: [{ heading: 'due date, format', words: ['due date', 'format'], answer: { words: ['ISO'] } }],
     chat: [],
+    afterPlanning: [],
   });
 });
 
@@ -116,11 +117,44 @@ test('readAnswers reads Answer text entries and the chat section', () => {
   assert.deepEqual(answers, {
     questions: [{ heading: 'overdue, colour', words: ['overdue', 'colour'], answer: { text: 'dark red' } }],
     chat: [{ heading: 'mockups', words: ['mockups'], answer: { text: 'No mockups.' } }],
+    afterPlanning: [],
   });
 });
 
+test('readAnswers reads the After planning section apart from the chat section', () => {
+  const answers = answersOf([
+    '## Chat',
+    '',
+    '### consent',
+    'Answer text: I agree to all of them.',
+    '',
+    '## After planning',
+    '',
+    '### playwright, run',
+    'Answer text: 1A, 2A',
+    '',
+    '### tests, order',
+    'Answer: first, second',
+    '',
+  ].join('\n'));
+  assert.deepEqual(answers, {
+    questions: [],
+    chat: [{ heading: 'consent', words: ['consent'], answer: { text: 'I agree to all of them.' } }],
+    afterPlanning: [
+      { heading: 'playwright, run', words: ['playwright', 'run'], answer: { text: '1A, 2A' } },
+      { heading: 'tests, order', words: ['tests', 'order'], answer: { words: ['first', 'second'] } },
+    ],
+  });
+});
+
+test('readAnswers names the entry heading of an After planning entry without an answer', () => {
+  const dir = featureDir('f', { 'answers.md': '## After planning\n\n### playwright\nSomething\n' });
+  const file = join(dir, 'answers.md');
+  assert.throws(() => readAnswers(file), { message: `${file}: entry "### playwright" has no "Answer:" or "Answer text:" line` });
+});
+
 test('readAnswers allows a section without entries', () => {
-  assert.deepEqual(answersOf('## Questions\n\n## Chat\n'), { questions: [], chat: [] });
+  assert.deepEqual(answersOf('## Questions\n\n## Chat\n\n## After planning\n'), { questions: [], chat: [], afterPlanning: [] });
 });
 
 // @scenario bench/answers :: Malformed entry
@@ -147,7 +181,7 @@ test('readFeature fails on a malformed answers.md before returning the feature',
 test('a feature without answers.md answers a blank question with its recommendation', () => {
   const dir = featureDir('f', { 'feature.md': 'Change: c\nSchema: clarify\nDepth: low\n\n## Request\n\nx\n' });
   const feature = readFeature(dir);
-  assert.deepEqual(readAnswers(join(dir, 'answers.md')), { questions: [], chat: [] });
+  assert.deepEqual(readAnswers(join(dir, 'answers.md')), { questions: [], chat: [], afterPlanning: [] });
   const text = [
     '## Main round',
     '',
@@ -326,4 +360,16 @@ test('chatReply without a matching entry sends the default reply', () => {
     source: 'recommendation',
     log: 'reply: Use your recommendation and go on. (recommendation)',
   });
+});
+
+test('chatReply with a fallback sends the fallback when no entry matches and the entry answer when one does', () => {
+  const chat = answersOf('## Chat\n\n### playwright\nAnswer text: 1A, 2A\n').chat;
+  const fallback = withRecommendation('Go on with the open tasks of add-due-dates.');
+  assert.equal(fallback, 'Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation.');
+  assert.deepEqual(chatReply('All tasks are in progress.', chat, fallback), {
+    reply: 'Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation.',
+    source: 'recommendation',
+    log: 'reply: Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation. (recommendation)',
+  });
+  assert.deepEqual(chatReply('Where should Playwright run?', chat, fallback), { reply: '1A, 2A', source: 'file', log: 'reply: 1A, 2A (file)' });
 });

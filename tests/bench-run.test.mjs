@@ -332,8 +332,8 @@ describe('a clarify feature through every stage', { skip }, () => {
         { session: 's1', cost: 1.25, write: { [`${ADD}.openspec.yaml`]: 'schema: clarify\n', [`${ADD}clarifications.md`]: CLARIFICATIONS_BLANK } },
         { session: 's1', cost: 2, write: clarifyPlanning() },
         { session: 's2', cost: 3, write: { [`${ADD}tasks.md`]: `# Tasks\n\n${TASKS_DONE}`, [`${ADD}apply-report.md`]: '# Apply report\n' } },
-        { cost: 0.5 },
-        { cost: 0.25, rename: ARCHIVE_ADD },
+        { cost: 3.5 },
+        { cost: 3.75, rename: ARCHIVE_ADD },
         { exit: 1, stderr: 'stub: no more turns expected' },
       ],
     });
@@ -361,8 +361,12 @@ describe('a clarify feature through every stage', { skip }, () => {
     assert.match(log, /answer "Which format does the due date use\?": B \(file\)/);
     assert.match(log, /answer "Do done tasks count as overdue\?": B \(recommendation\)/);
     assert.match(log, /^end: archived$/m);
-    assert.match(log, /turn \[planning 1\]: session s1, cost 1\.25 USD, exit 0, end \d{4}-/);
-    assert.match(r.stdout, /2-due-dates: archived/);
+    assert.match(log, /turn \[planning 1\]: session s1, cost 1\.25 USD \(session total 1\.25 USD\), exit 0, end \d{4}-/);
+    assert.match(log, /turn \[planning 2\]: session s1, cost 0\.75 USD \(session total 2 USD\), exit 0, end \d{4}-/);
+    assert.match(log, /turn \[apply 1\]: session s2, cost 3 USD \(session total 3 USD\), exit 0, end \d{4}-/);
+    assert.match(log, /turn \[verify 1\]: session s2, cost 0\.5 USD \(session total 3\.5 USD\), exit 0, end \d{4}-/);
+    assert.match(log, /turn \[archive 1\]: session s2, cost 0\.25 USD \(session total 3\.75 USD\), exit 0, end \d{4}-/);
+    assert.match(r.stdout, /^2-due-dates: archived, cost 5\.75 USD$/m);
   });
 
   // @scenario bench/run :: Resumed session
@@ -466,12 +470,23 @@ describe('the next message after planning', { skip }, () => {
   test('an apply turn that ends with an open task gets the open-tasks message', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(messages()[1], '/openspec-apply-change add-due-dates');
-    assert.equal(messages()[2], 'Go on with the open tasks of add-due-dates.');
+    assert.equal(messages()[2], 'Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation.');
+  });
+
+  // @scenario bench/answers :: Default reply after planning
+  test('a plain message after planning without a matching chat entry gets the recommendation sentence, recorded in run.log', () => {
+    assert.equal(r.calls[1].message, '/openspec-apply-change add-due-dates');
+    assert.equal(r.calls[2].message, 'Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation.');
+    const log = runLog(r.out, '2-due-dates');
+    assert.ok(
+      log.includes(' reply: Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation. (recommendation)\n'),
+      log,
+    );
   });
 
   // @scenario bench/run :: Tasks done without the apply report
   test('every task done without apply-report.md gets the finish-the-apply message', () => {
-    assert.equal(messages()[3], 'Finish the apply of add-due-dates.');
+    assert.equal(messages()[3], 'Finish the apply of add-due-dates. Where a choice is open, take your recommendation.');
   });
 
   // @scenario bench/run :: Verify sent once
@@ -483,9 +498,67 @@ describe('the next message after planning', { skip }, () => {
 
   // @scenario bench/run :: Archive blocked
   test('an archive turn that does not archive gets the fix-what-blocks message', () => {
-    assert.equal(messages()[6], 'Fix what blocks the archive of add-due-dates, then archive it.');
+    assert.equal(messages()[6], 'Fix what blocks the archive of add-due-dates, then archive it. Where a choice is open, take your recommendation.');
     assert.equal(messages().length, 7);
     assert.match(runLog(r.out, '2-due-dates'), /^stop: agent-error$/m);
+  });
+});
+
+describe('a question in apply', { skip }, () => {
+  let r;
+  before(() => {
+    const answers = '# Answers\n\n## After planning\n\n### playwright, run\nAnswer text: 1A, 2A\n';
+    r = runBench(['--features', '2-due-dates'], {
+      root: benchRoot({ '2-due-dates': { 'answers.md': answers } }),
+      turns: [
+        { session: 's1', write: { [`${ADD}.openspec.yaml`]: 'schema: clarify\n', [`${ADD}clarifications.md`]: '# Clarifications\n\n[Answer]: A\n', ...clarifyPlanning() } },
+        { session: 's2', result: 'Where should Playwright run? Reply with letters.' },
+        { exit: 1 },
+      ],
+    });
+  });
+
+  // @scenario bench/run :: A question in apply
+  test('an apply turn that ends with an open task and a question gets the answer of the matching chat entry', () => {
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.calls.slice(1).map((c) => c.message), ['/openspec-apply-change add-due-dates', '1A, 2A']);
+    assert.equal(argAfter(r.calls[2], '--resume'), 's2');
+    assert.match(runLog(r.out, '2-due-dates'), /^\S+ reply: 1A, 2A \(file\)$/m);
+  });
+
+  // @scenario bench/answers :: Chat entry used after planning
+  test('the chat entry whose words are in the last apply message gives the reply, recorded with the source file', () => {
+    assert.equal(r.calls.length, 3);
+    assert.equal(r.calls[2].message, '1A, 2A');
+    const log = runLog(r.out, '2-due-dates');
+    assert.ok(log.includes(' reply: 1A, 2A (file)\n'), log);
+    assert.equal(log.includes('Where a choice is open'), false);
+  });
+});
+
+describe('planning chat entries after planning', { skip }, () => {
+  // @scenario bench/answers :: Planning chat entries not used after planning
+  test('a ## Chat entry that matches the last apply message is not used; the reply is the recommendation sentence', () => {
+    const answers = '# Answers\n\n## Chat\n\n### consent\nAnswer text: I agree to all of them.\n';
+    const r = runBench(['--features', '2-due-dates'], {
+      root: benchRoot({ '2-due-dates': { 'answers.md': answers } }),
+      turns: [
+        { session: 's1', write: { [`${ADD}.openspec.yaml`]: 'schema: clarify\n', [`${ADD}clarifications.md`]: '# Clarifications\n\n[Answer]: A\n', ...clarifyPlanning() } },
+        { session: 's2', result: 'Option B needs your consent before I go on.' },
+        { exit: 1 },
+      ],
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.calls.slice(1).map((c) => c.message), [
+      '/openspec-apply-change add-due-dates',
+      'Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation.',
+    ]);
+    const log = runLog(r.out, '2-due-dates');
+    assert.ok(
+      log.includes(' reply: Go on with the open tasks of add-due-dates. Where a choice is open, take your recommendation. (recommendation)\n'),
+      log,
+    );
+    assert.equal(log.includes('I agree to all of them.'), false);
   });
 });
 
@@ -504,10 +577,41 @@ describe('limits', { skip }, () => {
 
   // @scenario bench/run :: Cost limit
   test('a feature whose turn costs reach --max-cost stops after that turn as cost', () => {
-    const r = runBench(['--features', '1-trim-titles', '--max-cost', '50'], { turns: [{ cost: 30, result: 'Which option?' }] });
+    const r = runBench(['--features', '1-trim-titles', '--max-cost', '50'], {
+      turns: [
+        { session: 'a', cost: 30, result: 'Which option?' },
+        { session: 'b', cost: 30, result: 'Which option?' },
+        { session: 'c', cost: 30, result: 'Which option?' },
+      ],
+    });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.calls.length, 2);
-    assert.match(runLog(r.out, '1-trim-titles'), /^stop: cost$/m);
+    const log = runLog(r.out, '1-trim-titles');
+    assert.match(log, /turn \[planning 1\]: session a, cost 30 USD \(session total 30 USD\), exit 0/);
+    assert.match(log, /turn \[planning 2\]: session b, cost 30 USD \(session total 30 USD\), exit 0/);
+    assert.match(log, /^stop: cost$/m);
+    assert.match(r.stdout, /^1-trim-titles: stopped \(cost\), cost 60 USD$/m);
+  });
+
+  // @scenario bench/run :: Resumed session cost
+  test('a resumed session costs the growth of its total per turn, so the cost limit is reached on the third turn', () => {
+    const r = runBench(['--features', '1-trim-titles', '--max-cost', '5'], {
+      turns: [
+        { session: 's1', cost: 1, result: 'Which option?' },
+        { session: 's1', cost: 3, result: 'Which option?' },
+        { session: 's1', cost: 6, result: 'Which option?' },
+        { session: 's1', cost: 10, result: 'Which option?' },
+      ],
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.calls.length, 3);
+    assert.equal(argAfter(r.calls[2], '--resume'), 's1');
+    const log = runLog(r.out, '1-trim-titles');
+    assert.match(log, /turn \[planning 1\]: session s1, cost 1 USD \(session total 1 USD\), exit 0/);
+    assert.match(log, /turn \[planning 2\]: session s1, cost 2 USD \(session total 3 USD\), exit 0/);
+    assert.match(log, /turn \[planning 3\]: session s1, cost 3 USD \(session total 6 USD\), exit 0/);
+    assert.match(log, /^stop: cost$/m);
+    assert.match(r.stdout, /^1-trim-titles: stopped \(cost\), cost 6 USD$/m);
   });
 
   // @scenario bench/run :: Time limit

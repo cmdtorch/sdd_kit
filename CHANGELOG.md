@@ -5,6 +5,20 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## Unreleased
+
+**Repository only (not shipped in the kit):** two fixes of the test bench, found by its first full run.
+
+- **Cost of a resumed session.** With `--resume`, the CLI reports the total cost of the whole session so far. The
+  bench added these totals, so a session's early cost counted again on every turn, and a feature could stop at the
+  cost limit with a fraction of it spent. A turn now costs the session total minus the total of the previous turn
+  of the same session; `run.log` shows the turn cost and the session total.
+- **Questions after planning get an answer.** After planning, a message of the bench that is not a slash command
+  answers the agent's last message: the first matching entry of a new `## After planning` section of `answers.md`,
+  else the message with `Where a choice is open, take your recommendation.` added. `## Chat` entries stay for
+  planning only, so a planning answer such as `### consent` never answers an apply question. Before, the bench sent
+  the same message again and the agent kept waiting for a choice.
+
 ## 0.14.0 — 2026-12-20
 
 OpenSpec 2.4.1: the kit runs on the latest OpenSpec. Its built-in `spec-driven` schema and its validator rules are

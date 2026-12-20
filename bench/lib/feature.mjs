@@ -7,8 +7,10 @@
 //                          `Depth: low|medium|high` (depth is null for lean), and a non-empty `## Request` section
 //                          (its text up to the next `## ` heading, trimmed); `answers` is readAnswers of the
 //                          folder's `answers.md`
-//   readAnswers(file)      { questions: [entry], chat: [entry] } of an answers file; a missing file gives no
-//                          entries. An entry is a `### ` heading under `## Questions` or `## Chat`:
+//   readAnswers(file)      { questions: [entry], chat: [entry], afterPlanning: [entry] } of an answers file; a
+//                          missing file gives no entries. An entry is a `### ` heading under `## Questions`,
+//                          `## Chat` (chat questions in planning) or `## After planning` (chat questions after
+//                          planning):
 //                            { heading, words, answer: { words } | { text } }
 //                          `words` are the heading's comma-separated match words; `Answer: <words>` gives the
 //                          comma-separated answer words, `Answer text: <text>` the free text. The first such line of
@@ -66,13 +68,13 @@ export function readFeature(dir) {
 }
 
 export function readAnswers(file) {
-  const answers = { questions: [], chat: [] };
+  const answers = { questions: [], chat: [], afterPlanning: [] };
   if (!existsSync(file)) return answers;
   const lines = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n');
   const fail = (heading, what) => {
     throw new Error(`${file}: entry "### ${heading}" ${what}`);
   };
-  let section = null; // 'questions', 'chat' or null for any other section
+  let section = null; // 'questions', 'chat', 'afterPlanning' or null for any other section
   let entry = null;
   const close = () => {
     if (!entry) return;
@@ -84,7 +86,7 @@ export function readAnswers(file) {
     const h2 = line.match(/^## (.*?)\s*$/);
     if (h2) {
       close();
-      section = { questions: 'questions', chat: 'chat' }[h2[1].toLowerCase()] ?? null;
+      section = { questions: 'questions', chat: 'chat', 'after planning': 'afterPlanning' }[h2[1].toLowerCase()] ?? null;
       continue;
     }
     const h3 = line.match(/^### (.*?)\s*$/);
