@@ -1,6 +1,6 @@
 {
   "kit": "sdd-kit",
-  "kitVersion": "0.13.0",
+  "kitVersion": "0.13.1",
   "files": {
     ".claude/agents/change-verifier.md": "78c29d55f3d21fd090ba91e0ca56e3deab6d274e39b9bdc5f52b49be5c24f325",
     ".claude/agents/spec-reviewer.md": "65d197257f15cdc1ef7d02b9f44b93185394844a0de7bc1dfaf466335053d77a",
@@ -64,7 +64,7 @@
     "openspec/tooling/hooks/schema-starter.mjs": "e5de534cce454744b39c647f73920b4a0bf4aa12d11154506f8dd970a1d98eeb",
     "openspec/tooling/hooks/session-start.mjs": "b58c43bbf8b51db5580cb4fb83f8a7def03c2317c0449d27ce8d7e3f3fcbc7d5",
     "openspec/tooling/hooks/test-run-guard.mjs": "004fd532ae4e7dc138f53f7ff9e5677cdc42b9bde32a2a8f590dcd2f1bfb2c63",
-    "openspec/tooling/kit.json": "0d86de615ac1cab56ec9484ec55a0ccde4653f353a991b6d67320ba871b3615e",
+    "openspec/tooling/kit.json": "d66c708b93ff0032ce2ad121cefd757d386ca92a7fd73444d26f7650c243b0db",
     "openspec/tooling/lib/answers-lock.mjs": "c954cbd31d4e0c687a0693d43b22409f4f773a43f1ebe02ab3e91849f55fdad9",
     "openspec/tooling/lib/apply-report.mjs": "8ac9733bd169740a39fc1f00153126861803db24e5413c4b7e0790e910e130f5",
     "openspec/tooling/lib/clarifications.mjs": "d5482c298835bac0f9af4a1f725ac6cbc341a08875ea942eb1d0b1791d6bce17",

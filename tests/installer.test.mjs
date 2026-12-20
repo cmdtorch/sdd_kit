@@ -812,3 +812,81 @@ describe('update stops on open changes of a removed schema', () => {
     assert.equal(r.kitVersion, '0.12.0');
   });
 });
+
+describe('a removed default schema is reset', () => {
+  /** A copy of the kit that says it is the given version. */
+  function kitAt(version) {
+    const kit = mkdtempSync(join(tmpdir(), 'sdd-kit-src-'));
+    cpSync(join(REPO, 'kit'), kit, { recursive: true });
+    const p = join(kit, 'openspec/tooling/kit.json');
+    writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p, 'utf8')), kitVersion: version }, null, 2) + '\n');
+    return kit;
+  }
+  /** Replace the `schema:` line of openspec/config.yaml. */
+  function setDefault(root, schema) {
+    const cfg = join(root, 'openspec/config.yaml');
+    const text = readFileSync(cfg, 'utf8');
+    assert.match(text, /^schema: .*$/m);
+    writeFileSync(cfg, text.replace(/^schema: .*$/m, `schema: ${schema}`));
+  }
+  const defaultSchema = (root) => read(root, 'openspec/config.yaml').match(/^schema: (.*)$/m)[1];
+  /** `sdd-kit <command>` through the command line, without the OpenSpec CLI. */
+  const cli = (command, root, kit) =>
+    spawnSync('node', [join(REPO, 'installer/sdd-kit.mjs'), command, '--target', root, '--kit-dir', kit, '--skip-openspec', '--yes'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  /** A pilot-shaped project with kit 0.11.0 installed, no active change, and the given default schema. */
+  async function projectAt0110(schema) {
+    const root = pilot();
+    await install(opts(root, { kitDir: kitAt('0.11.0') }));
+    rmSync(join(root, 'openspec/changes/legacy-change'), { recursive: true });
+    assert.deepEqual(readdirSync(join(root, 'openspec/changes')).filter((n) => n !== 'archive'), []);
+    setDefault(root, schema);
+    return root;
+  }
+
+  // @scenario kit/openspec-cli :: clarify-qa default is reset on update
+  test('update --yes replaces the default schema clarify-qa with clarify and warns with both names', async () => {
+    const root = await projectAt0110('clarify-qa');
+    assert.equal(defaultSchema(root), 'clarify-qa');
+    const r = cli('update', root, kitAt('0.13.1'));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(defaultSchema(root), 'clarify');
+    const out = r.stdout + r.stderr;
+    const warnings = out.split('\n').filter((l) => /^\s*warning: /.test(l));
+    assert.equal(warnings.filter((w) => w.includes('"clarify-qa"') && w.includes('"clarify"')).length, 1, out);
+    assert.doesNotMatch(out, /it is not spec-driven/);
+  });
+
+  // @scenario kit/openspec-cli :: clarify-ai-qa default is reset on install
+  test('install --yes replaces the default schema clarify-ai-qa with clarify', () => {
+    const root = pilot();
+    assert.equal(existsSync(join(root, 'openspec/tooling/kit.json')), false);
+    setDefault(root, 'clarify-ai-qa');
+    const r = cli('install', root, kitAt('0.13.1'));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(defaultSchema(root), 'clarify');
+    const out = r.stdout + r.stderr;
+    const warnings = out.split('\n').filter((l) => /^\s*warning: /.test(l));
+    assert.equal(warnings.filter((w) => w.includes('"clarify-ai-qa"') && w.includes('"clarify"')).length, 1, out);
+    assert.doesNotMatch(out, /it is not spec-driven/);
+  });
+
+  // @scenario kit/openspec-cli :: A project's own default schema is kept
+  test('update --yes keeps a project default schema team-flow with the "is kept" warning', async () => {
+    const root = await projectAt0110('team-flow');
+    // the project's own schema: a copy of lean under its own name, outside the kit files
+    const own = join(root, 'openspec/schemas/team-flow');
+    cpSync(join(root, 'openspec/schemas/lean'), own, { recursive: true });
+    const yaml = join(own, 'schema.yaml');
+    writeFileSync(yaml, readFileSync(yaml, 'utf8').replace(/^# sdd-kit: managed file.*\n/, '').replace(/^name: lean$/m, 'name: team-flow'));
+    const r = cli('update', root, kitAt('0.13.1'));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(defaultSchema(root), 'team-flow');
+    assert.match(r.stdout + r.stderr, /warning: default schema "team-flow" is kept \(it is not spec-driven\); new changes will not use "clarify" unless asked/);
+  });
+
+  test('--keep-default-schema keeps a removed default schema untouched', async () => {
+    const root = await projectAt0110('clarify-qa');
+    await install(opts(root, { kitDir: kitAt('0.13.1'), command: 'update', keepDefaultSchema: true }));
+    assert.equal(defaultSchema(root), 'clarify-qa');
+  });
+});

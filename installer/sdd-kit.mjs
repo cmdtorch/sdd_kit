@@ -199,7 +199,11 @@ export function planInstall(opts) {
     cfgNew = upsertKitBlock(cfgNew, kitBlock(k.configFragment, lang));
     const schema = currentSchema(cfgNew);
     if (!keepDefaultSchema && (schema === null || schema === 'spec-driven')) cfgNew = setSchema(cfgNew, 'clarify');
-    else if (!keepDefaultSchema && !KIT_SCHEMAS.includes(schema)) plan.warnings.push(`default schema "${schema}" is kept (it is not spec-driven); new changes will not use "clarify" unless asked`);
+    else if (!keepDefaultSchema && REMOVED_SCHEMAS.includes(schema)) {
+      // a schema the kit removed no longer exists: `openspec new change` would fail on it
+      cfgNew = setSchema(cfgNew, 'clarify');
+      plan.warnings.push(`default schema "${schema}" was removed from the kit; it is replaced by "clarify" in openspec/config.yaml`);
+    } else if (!keepDefaultSchema && !KIT_SCHEMAS.includes(schema)) plan.warnings.push(`default schema "${schema}" is kept (it is not spec-driven); new changes will not use "clarify" unless asked`);
     const scope = currentSkillsScope(cfgNew);
     if (scope !== null && scope !== 'project') plan.warnings.push(`skillsScope "${scope}" in openspec/config.yaml is replaced by "project": the kit keeps the OpenSpec skills in the project`);
     cfgNew = setSkillsScope(cfgNew);

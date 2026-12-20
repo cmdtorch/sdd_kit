@@ -12,9 +12,9 @@
 //
 // Sub-commands are dispatched by the first argument (COMMANDS); an unknown sub-command or option exits 1 naming it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defaultLogsDir, listSessionFiles, readSession } from './lib/logs.mjs';
+import { defaultLogsDir, listSessionFiles, mergeSessions, parseJsonl, readSession } from './lib/logs.mjs';
 import { buildEvents, noTokens, sumTokens } from './lib/session.mjs';
 import { changeSpans, inSpans, kitVersion, otherChanges, stageAt, stageDurations, stages, STAGES, touchesChange } from './lib/change.mjs';
 import { addKinds, classifyCommand, DEFAULT_BREAK_AFTER_MS, timeKinds } from './lib/timeline.mjs';
@@ -101,12 +101,16 @@ function readNamed(file) {
   return session;
 }
 
-/** The sessions to read: the named files, or the main session files of the logs folder. */
+/** The sessions to read: the named files, or the main session files of the logs folder. Files with the same
+ * session id are one session (logs.mjs mergeSessions). With a change, a session is read when one of its files holds
+ * the change name. */
 function findSessions({ change, logs, files }) {
-  if (files.length) return { sessions: files.map(readNamed), where: `the named files (${files.join(', ')})` };
+  if (files.length) return { sessions: mergeSessions(files.map(readNamed)), where: `the named files (${files.join(', ')})` };
   const dir = resolve(logs ?? defaultLogsDir());
   if (!existsSync(dir) || !statSync(dir).isDirectory()) fail(`the logs folder ${dir} does not exist`);
-  const sessions = [];
+  // a quick filter before parsing: keep only whether each file holds the change name, not its text, so a large
+  // logs folder is never held in memory at once
+  const found = [];
   for (const file of listSessionFiles(dir)) {
     let text;
     try {
@@ -114,10 +118,22 @@ function findSessions({ change, logs, files }) {
     } catch {
       continue; // a file that vanished or cannot be read is not a session of the change
     }
-    if (change && !text.includes(change)) continue; // a quick filter before parsing
-    sessions.push(readSession(file));
+    found.push({ file, id: basename(file, '.jsonl'), hit: !change || text.includes(change) });
   }
-  return { sessions, where: `the logs folder ${dir}` };
+  // the ids of which one file holds the change name; every copy of such an id is read again and parsed
+  const wanted = new Set(found.filter((f) => f.hit).map((f) => f.id));
+  const sessions = [];
+  for (const { file, id } of found) {
+    if (!wanted.has(id)) continue;
+    let text;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch {
+      continue; // a file that vanished or cannot be read the second time is skipped as well
+    }
+    sessions.push({ id, file, ...parseJsonl(text) });
+  }
+  return { sessions: mergeSessions(sessions), where: `the logs folder ${dir}` };
 }
 
 const KIT_VERSION = /^x-sdd-kit:[ \t]*["']?([0-9A-Za-z][0-9A-Za-z.+-]*)/m;

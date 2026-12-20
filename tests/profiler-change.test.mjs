@@ -11,6 +11,7 @@ import { sessionLog, toMs } from './helpers/session-log.mjs';
 import { listSessionFiles, readSession } from '../profiler/lib/logs.mjs';
 import { buildEvents } from '../profiler/lib/session.mjs';
 import { classifyCommand } from '../profiler/lib/timeline.mjs';
+import { gather } from '../profiler/profile.mjs';
 import {
   changePattern,
   touchesChange,
@@ -30,11 +31,12 @@ const MIN = 60_000;
 const ROOT = '/home/dev/project';
 
 let toolN = 0;
-/** One model call with one tool call at `at`, and its result one second later. */
+/** One model call with one tool call at `at`, and its result in the same second (a span that ends at a call ends
+ * at its result). */
 function tool(log, at, name, input, resultText = 'ok') {
   toolN += 1;
   const id = `t${toolN}`;
-  return log.model(at, { tools: [{ id, name, input }] }).result(T(at) + 1000, id, { text: resultText });
+  return log.model(at, { tools: [{ id, name, input }] }).result(T(at), id, { text: resultText });
 }
 const edit = (log, at, path) => tool(log, at, 'Edit', { file_path: `${ROOT}/${path}`, old_string: 'a', new_string: 'b' });
 const write = (log, at, path) => tool(log, at, 'Write', { file_path: `${ROOT}/${path}`, content: 'x' });
@@ -269,6 +271,39 @@ test('a subagent call that names another change does not switch the change', () 
   assert.equal(events.subagents.length, 1);
   assert.equal(spanMs(changeSpans(events, 'add-export')), 30 * MIN);
   assert.deepEqual(otherChanges(events, 'add-export'), []);
+});
+
+// @scenario profiler/session-report :: A subagent started by the last call counts
+test('a subagent started by the last call that names the change counts until that call ends', () => {
+  const logs = tmp();
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00', '/verify')
+    .model('10:00:05', { id: 'm1', tools: [{ id: 'k1', name: 'Skill', input: { skill: 'openspec-verify-change', args: 'add-export' } }] })
+    .result('10:00:06', 'k1')
+    .model('10:00:10', {
+      id: 'm2',
+      tools: [{ id: 'v-call', name: 'Agent', input: { subagent_type: 'change-verifier', description: 'verify', prompt: 'Verify openspec/changes/add-export' } }],
+    })
+    .result('10:30:00', 'v-call')
+    .model('10:30:10', { id: 'm3', usage: { output: 500 } });
+  log
+    .subagent({ id: 'v1', type: 'change-verifier', description: 'verify', toolUseId: 'v-call' })
+    .human('10:00:11', 'task')
+    .model('10:29:50', { id: 'sm1', usage: { cacheRead: 500_000, output: 20_000 } });
+  log.write(logs);
+
+  const r = gather({ change: 'add-export', logs });
+  const elapsed = T('10:30:00') - T('10:00:05'); // 29 min 55 s
+  assert.equal(r.sessions.length, 1);
+  assert.equal(r.sessions[0].elapsedMs, elapsed);
+  assert.equal(r.elapsedMs, elapsed);
+  assert.equal(r.sessions[0].subagents, 1);
+  assert.deepEqual(
+    r.subagents.map((s) => ({ id: s.id, type: s.type, tokens: s.tokens })),
+    [{ id: 'v1', type: 'change-verifier', tokens: { input: 2, cacheRead: 500_000, cacheWrite: 0, output: 20_000 } }],
+  );
+  // the main calls m1 and m2 (2 input and 10 output each) and the subagent; m3 after the span is not counted
+  assert.deepEqual(r.tokens.total, { input: 6, cacheRead: 500_000, cacheWrite: 0, output: 20_020 });
 });
 
 // --- Kit version -----------------------------------------------------------------------------------------------
