@@ -52,7 +52,8 @@ Apply works from the artifacts. A planning conversation left in the context is p
 
 ## Tell the kit how your tests run
 
-This is the largest saving during apply. The file `openspec/test-commands.md` holds up to three commands:
+This is the largest saving during apply. The file `openspec/test-commands.md` holds up to three test commands and
+one optional quick check:
 
 ```markdown
 # Test commands
@@ -60,6 +61,7 @@ This is the largest saving during apply. The file `openspec/test-commands.md` ho
 - One file: `make test FILE=<file>`
 - Failed only: `make test-failed`
 - Full suite: `make test` — 12 min
+- Quick check: `npx eslint <files>`
 ```
 
 Apply runs only the change's own test files: the ones it creates or changes and the existing test files of the
@@ -74,8 +76,18 @@ full suite on the pull request.
 
 - The agent drafts the file on the first `clarify` change. Review the draft; do not decline it.
 - Add the flags that make a run cheap, such as reusing the test database.
-- Write the durations. A long run then starts in the background, where no time limit cuts it off before it
-  reports, and the agent can tell you what a full suite costs before you ask for one.
+- Write the durations. A long run of the main agent then starts in the background, where no time limit cuts it
+  off before it reports, and the agent can tell you what a full suite costs before you ask for one. A subagent runs
+  its tests in the foreground with a 10-minute limit, so it never polls a background run; a command written as
+  longer than 10 minutes stops the group and the agent asks you for a narrower command.
+- Add a `Quick check` yourself (the agent never proposes it): a lint or type command for single files with the
+  placeholder `<files>`. Each subagent runs it once on the files it changed, instead of the project's full checks;
+  those run once, at the end. Without the item, subagents run no quality check.
+
+In the measured project, tests and checks took about a third of the active time of a change. Most of it went to
+full quality checks inside task groups, to runs repeated only because the output was cut by `| tail`, and to
+polling background runs. Every test run now writes its full output to a log file outside the project, and the agent
+reads that file instead of running the tests again.
 
 ## E2E: keep the tests, change how they run
 

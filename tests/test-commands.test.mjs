@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseTestCommands, readTestCommands, oneFileCommand, TEST_COMMANDS_FILE } from '../kit/openspec/tooling/lib/test-commands.mjs';
+import { parseTestCommands, readTestCommands, oneFileCommand, quickCheck, quickCheckLine, TEST_COMMANDS_FILE } from '../kit/openspec/tooling/lib/test-commands.mjs';
 import { usesTestCommands, TEST_RUNS_VERSION } from '../kit/openspec/tooling/lib/project.mjs';
 
 const lines = (...l) => l.join('\n') + '\n';
@@ -84,6 +84,54 @@ describe('test-commands file parser', () => {
   test('a one-file command without the placeholder, or a missing one, gives no one-file command', () => {
     assert.equal(oneFileCommand(parseTestCommands('- Full suite: `make test`\n'), null, 'a.test'), null);
     assert.equal(oneFileCommand(null, null, 'a.test'), null);
+  });
+
+  // @scenario workflow/test-commands :: Quick check item with the placeholder
+  test('a quick-check item with <files> gives the quick-check command, without a duration', () => {
+    const parsed = parseTestCommands(lines('- One file: `npx vitest run <file>`', '- Quick check: `npx eslint <files>`'));
+    assert.deepEqual(parsed.sections['']['Quick check'], { command: 'npx eslint <files>', minutes: null });
+    assert.deepEqual(quickCheck(parsed, null), { command: 'npx eslint <files>', minutes: null });
+    assert.deepEqual(quickCheck(parsed, ''), { command: 'npx eslint <files>', minutes: null });
+  });
+
+  // @scenario workflow/test-commands :: Quick check item without the placeholder
+  test('a quick-check item without <files> counts as no quick-check command', () => {
+    const parsed = parseTestCommands(lines('- One file: `make test FILE=<file>`', '- Quick check: `make lint`'));
+    assert.equal(quickCheck(parsed, null), null);
+    assert.equal(quickCheck(parsed, 'frontend'), null);
+    assert.equal(quickCheck(parseTestCommands('- Quick check: `make lint FILE=<file>`\n'), null), null, '<file> is not <files>');
+    assert.equal(quickCheck(parseTestCommands('- One file: `make test FILE=<file>`\n'), null), null, 'no item');
+    assert.equal(quickCheck(null, null), null);
+  });
+
+  // @scenario workflow/test-commands :: Quick check item with a duration
+  test('a quick-check item with a duration keeps its minutes', () => {
+    const parsed = parseTestCommands(lines('- Quick check: `make lint FILES="<files>"` — 1 min'));
+    assert.deepEqual(quickCheck(parsed, null), { command: 'make lint FILES="<files>"', minutes: 1 });
+  });
+
+  // @scenario workflow/test-commands :: Paths replace the placeholder
+  test('the files replace <files>, separated by single spaces', () => {
+    const parsed = parseTestCommands(lines('- Quick check: `npx eslint <files>`'));
+    assert.equal(quickCheckLine(quickCheck(parsed, null).command, ['src/a.ts', 'src/lib/b.ts']), 'npx eslint src/a.ts src/lib/b.ts');
+    assert.equal(quickCheckLine('make lint FILES="<files>"', ['x.py']), 'make lint FILES="x.py"');
+  });
+
+  // @scenario workflow/test-commands :: Quick check in a repository section
+  test('each repository section has its own quick-check command', () => {
+    const parsed = parseTestCommands(
+      lines(
+        '## Repository: frontend',
+        '- One file: `mise run test:frontend -- <file>`',
+        '- Quick check: `mise run lint:frontend -- <files>`',
+        '',
+        '## Repository: backend',
+        '- One file: `mise run test:backend -- <file>`',
+      ),
+    );
+    assert.deepEqual(quickCheck(parsed, 'frontend'), { command: 'mise run lint:frontend -- <files>', minutes: null });
+    assert.equal(quickCheck(parsed, 'backend'), null);
+    assert.equal(quickCheck(parsed, null), null, 'the unnamed section has no quick check');
   });
 
   test('readTestCommands reads openspec/test-commands.md, or returns null without it', () => {

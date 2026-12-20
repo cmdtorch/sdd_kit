@@ -251,6 +251,27 @@ describe('subagents protocol: stops', () => {
     assert.match(s, /a test of group 2 still fails after two fix attempts and group 4 does not depend on group 2: complete group 4 through a subagent, then show the failing test/);
   });
 
+  // @scenario workflow/subagent-apply :: Failing check with independent groups left
+  // @scenario workflow/test-runs :: Check still failing after two attempts
+  test('a failing check is handled like a failing test: independent groups first, then the command and the error', () => {
+    const s = section(7);
+    assert.match(s, /\*\*Failing check\.\*\* A quick check still failing after two fix attempts \(a stop report of the kind "failing check" that names the command and the error\) is handled like a failing test: first complete, through subagents, the groups that do not depend on the stopped group, then show the developer the command and the error/);
+    assert.match(s, /Example: the quick check of group 2 still fails with an error in `api\/orders\.ts` after two fix attempts and group 4 does not depend on group 2: complete group 4 through a subagent, then show the failing check/);
+    const stops = protoSection('apply.md', 2);
+    assert.match(stops, /\*\*Failing check\*\*: the quick check of `openspec\/test-commands\.md` still fails after the second fix attempt \(`## Tests` of `\.claude\/agents\/task-implementer\.md`, `openspec\/protocols\/subagents\.md` §7\)\. Show the developer the command and the error, as for a failing test/);
+    assert.match(stops, /The same holds for a test command that does not work, a failing check and a run cut at the time limit \(`openspec\/protocols\/subagents\.md` §7\)/);
+  });
+
+  // @scenario workflow/subagent-apply :: Run cut at the limit with independent groups left
+  // @scenario workflow/test-runs :: Run cut at the limit
+  test('a run cut at the 10-minute limit: independent groups first, then the command and the end of its log, no background run', () => {
+    const s = section(7);
+    assert.match(s, /\*\*Run cut at the time limit\.\*\* A subagent that does not start a command written as longer than 10 minutes, or whose run reached the 10-minute limit, ends and reports the stop\. Handle it like the stop for a test command: complete through subagents the groups that do not depend on the stopped group, then show the developer the command and the end of the log file named in the stop report, and suggest writing the command's duration in `openspec\/test-commands\.md` or a narrower command\. Do not start that command in the background yourself/);
+    assert.match(s, /Example: group 2's subagent reports that `make test FILE=api\/tests\/test_orders\.py` reached the 10-minute limit and group 4 does not depend on group 2: complete group 4 through a subagent, then show the command and the end of its log, and do not start `make test FILE=api\/tests\/test_orders\.py` in the background/);
+    const stops = protoSection('apply.md', 2);
+    assert.match(stops, /\*\*Run cut at the time limit\*\*: a subagent did not start a test command or the quick check written as longer than 10 minutes, or its run reached the 10-minute limit\. Show the developer the command and the end of the run's log, and suggest writing the command's duration in `openspec\/test-commands\.md` or a narrower command; do not start the command in the background yourself/);
+  });
+
   // @scenario workflow/subagent-apply :: Failed start check
   test('a failed start check stops before any implementation subagent starts', () => {
     assert.match(section(7), /\*\*Failed start check\.\*\* The start check runs before any subagent starts\. When it fails, no implementation subagent starts: report what failed and offer the ways of `openspec\/protocols\/apply\.md` §4/);
@@ -286,8 +307,9 @@ describe('subagents protocol: the final group', () => {
   // @scenario workflow/subagent-apply :: End-of-apply suite fails
   test('a failing command goes to one subagent with the failing output; the main agent reruns it and stops after the second failed fix', () => {
     const s = section(8);
-    assert.match(s, /When a command fails, hand the fix to one new subagent together with the failing output; it reruns only the failing files, or only the failed tests with the failed-only command/);
-    assert.match(s, /Then run the failed commands again yourself: only the failing files and the failed quality checks, no second run of all the own test files/);
+    assert.match(s, /When a command fails, hand the fix to one new subagent together with the failing output; it reruns only the failing files, each with the one-file command/);
+    assert.doesNotMatch(s, /or only the failed tests/);
+    assert.match(s, /Then run the failed commands again yourself: only the failing files, each with the one-file command and not the failed-only command, and the failed quality checks, no second run of all the own test files/);
     assert.match(s, /After the second failed fix attempt stop and show the developer the failures/);
     assert.doesNotMatch(s, /stamped 0\.7\.0 or later/);
   });
@@ -326,7 +348,33 @@ describe('subagents protocol: the final group', () => {
   });
 
   test('testing.md points to the subagents protocol during apply', () => {
-    assert.match(protoSection('testing.md', 5), /On a change stamped 0\.5\.0 or later each task group is done by a subagent that follows this section \(`openspec\/protocols\/subagents\.md`\)/);
+    assert.match(protoSection('testing.md', 5), /On a change stamped 0\.5\.0 or later each task group is done by a `task-implementer` subagent \(`openspec\/protocols\/subagents\.md`\)/);
+  });
+});
+
+describe('subagents protocol: the subagent\'s test rules live in its definition', () => {
+  // @scenario workflow/subagent-apply :: Hand-off does not send the subagent to the testing protocol
+  test('the hand-off does not send the subagent to testing.md and names the section ## Tests of its definition', () => {
+    const handOff = `${intro()} ${section(9)}`;
+    assert.match(intro(), /A subagent's test rules are in the section `## Tests` of its definition `\.claude\/agents\/task-implementer\.md`; do not ask it to read `openspec\/protocols\/testing\.md`/);
+    assert.match(section(9), /Its test rules are in the section `## Tests` of its definition/);
+    assert.doesNotMatch(handOff, /how tests are written and run: `openspec\/protocols\/testing\.md`/);
+    // the only mention of reading testing.md for a subagent is the instruction not to ask for it
+    assert.doesNotMatch(handOff, /(?<!do not ask it to )(follow|read|follows|reads) `openspec\/protocols\/testing\.md`/i);
+  });
+
+  // @scenario workflow/subagent-apply :: Testing protocol points to the definition
+  test('testing.md §5 points to the definition and keeps the main agent\'s rules', () => {
+    const s = protoSection('testing.md', 5);
+    assert.match(s, /The test rules of a `task-implementer` subagent are in the section `## Tests` of `\.claude\/agents\/task-implementer\.md`; this section holds your rules as the main agent, and the rules both of you follow, which the agent's `## Tests` also states/);
+    assert.match(s, /\*\*Long runs in the background, for the main agent, on every change\.\*\*/);
+    assert.match(s, /\*\*Test output in a log file\.\*\*/);
+    assert.match(s, /\*\*No rerun only for the output\.\*\*/);
+    assert.match(s, /\*\*The failed-only command only while no subagent runs\.\*\*/);
+    assert.match(s, /After the end-run fix you run the failing test files with the one-file command \(§6\)/);
+    assert.match(s, /\*\*A subagent's time-limit stop\.\*\*/);
+    assert.match(s, /the project's full quality checks \(lint, types, build\) run once, in your end run of the change's own tests \(§6\)/);
+    assert.match(s, /the full suite runs only when the developer asks for it \(§6\)/);
   });
 });
 
@@ -443,11 +491,13 @@ describe('subagent definitions', () => {
     assert.match(body, /Start no other subagent/);
     assert.match(body, /Ask the developer nothing/);
     assert.match(body, /Edit no planning artifact \(`clarifications\.md`, `proposal\.md`, specs, `design\.md`, `verification-plan\.md`\) and not `tasks\.md`/);
-    assert.match(body, /`openspec\/protocols\/testing\.md`/);
+    // the test rules are in its own section `## Tests`, not in the testing protocol
+    assert.match(body, /Your test rules are in the section `## Tests` below/);
+    assert.doesNotMatch(body, /`openspec\/protocols\/testing\.md`/);
     assert.match(body, /`openspec\/protocols\/subagents\.md`/);
     assert.match(body, /stop report/);
     // every stop of apply.md §2, not only some of them
-    assert.match(body, /On any stop of `openspec\/protocols\/apply\.md` §2 \(requirement gap, test still failing after two attempts, environment, consent, outside the plan\), stop and write a stop report: what, why, what you need/);
+    assert.match(body, /On any stop of `openspec\/protocols\/apply\.md` §2 \(requirement gap, test still failing after two attempts, environment, consent, outside the plan, a test command that does not start, failing check, run cut at the time limit\), stop and write a stop report: what, why, what you need/);
     assert.match(fm.description, /writing the E2E tests/);
     assert.match(body, /`Changed files:`/);
     // only the own test files, on every change; the full suite only at the developer's request, by the main agent

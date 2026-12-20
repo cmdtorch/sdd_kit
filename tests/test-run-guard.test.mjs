@@ -69,9 +69,11 @@ describe('test-run-guard: the full suite inside a task-implementer subagent', ()
   test('the full suite of the file is blocked inside a task-implementer, naming the rule and the one-file command', () => {
     const r = run(project(MAKE_12), 'make test', { agent: SUBAGENT, background: true });
     blocked(r, /only its own test files/);
-    assert.ok(r.stderr.includes('`make test FILE=<file>`'), r.stderr);
+    assert.ok(r.stderr.includes('runs only its own test files, each with `make test FILE=<file>`;'), r.stderr);
+    assert.doesNotMatch(r.stderr, /failed tests/);
     assert.match(r.stderr, /openspec\/test-commands\.md/);
-    assert.match(r.stderr, /the full suite runs only when the developer asks for it, by the main agent/);
+    assert.match(r.stderr, /the full suite runs only when the developer asks for it, by the main agent \(`## Tests` of \.claude\/agents\/task-implementer\.md\)/);
+    assert.doesNotMatch(r.stderr, /testing\.md/);
     assert.doesNotMatch(r.stderr, /at the end of apply/);
   });
 
@@ -170,6 +172,71 @@ describe('test-run-guard: matching a command line with the full-suite command', 
     for (const c of ['make test 2>&1 | tail -20', 'make test > out.log', 'make test >out.log 2>&1', 'make test &> out.log', 'make test 2>/dev/null | grep FAIL']) blocked(run(root, c, { agent: SUBAGENT }), /only its own test files/);
     passes(run(root, 'make test > out.log extra', { agent: SUBAGENT }));
   });
+
+  // @scenario workflow/test-runs :: Full suite as a line of a heredoc body
+  test('a line of a heredoc body that equals the full suite is not matched', () => {
+    const root = project(MAKE);
+    for (const c of [
+      "cat > notes.md <<'EOF'\nmake test\nEOF",
+      'cat > notes.md <<EOF\nmake test\nEOF',
+      "cat > notes.md <<EOF\ndon't\nmake test\nEOF",
+      'cat > notes.md <<EOF\nmake test 2>&1 | tail\nEOF',
+    ]) passes(run(root, c, { agent: SUBAGENT }));
+    // the quoted delimiter ends the body: a line after it is matched again
+    blocked(run(root, "cat > notes.md <<'EOF'\nmake test\nEOF\nmake test", { agent: SUBAGENT }), /only its own test files/);
+    // the body is dropped before quotes are masked: its apostrophe does not hide what follows the delimiter
+    blocked(run(root, "cat > notes.md <<EOF\ndon't\nEOF\nmake test\necho 'x'", { agent: SUBAGENT }), /only its own test files/);
+  });
+
+  // @scenario workflow/test-runs :: Full suite on the line of the heredoc operator
+  test('the line that holds the heredoc operator is still matched', () => {
+    const root = project(MAKE);
+    for (const c of ['make test <<EOF\ninput\nEOF', 'cat <<EOF && make test\nbody\nEOF']) blocked(run(root, c, { agent: SUBAGENT }), /only its own test files/);
+  });
+
+  // @scenario workflow/test-runs :: Heredoc with leading tabs before the delimiter
+  test('with <<- the delimiter line may start with tabs; with << a tab-indented delimiter does not end the body', () => {
+    const root = project(MAKE);
+    passes(run(root, 'cat > notes.md <<-EOF\n\tmake test\n\tEOF', { agent: SUBAGENT }));
+    // the tab-indented delimiter ends the body: a line after it is matched again
+    blocked(run(root, 'cat > notes.md <<-EOF\n\tmake test\n\tEOF\nmake test', { agent: SUBAGENT }), /only its own test files/);
+    passes(run(root, 'cat > notes.md <<EOF\ntext\n\tEOF\nmake test', { agent: SUBAGENT }));
+  });
+
+  // @scenario workflow/test-runs :: Heredoc with a double-quoted delimiter
+  test('a double-quoted delimiter and a space after the operator start a heredoc too', () => {
+    const root = project(MAKE);
+    for (const c of ['cat > notes.md <<"EOF"\nmake test\nEOF', "cat > notes.md << 'EOF'\nmake test\nEOF"]) {
+      passes(run(root, c, { agent: SUBAGENT }));
+      // the delimiter ends the body: a line after it is matched again
+      blocked(run(root, c + '\nmake test', { agent: SUBAGENT }), /only its own test files/);
+    }
+  });
+
+  // @scenario workflow/test-runs :: Full suite after the delimiter line
+  test('a line after the delimiter line is matched again', () => {
+    const root = project(MAKE);
+    for (const c of ['cat > notes.md <<EOF\ntext\nEOF\nmake test', 'cat > notes.md <<EOF\nEOF2\nEOF\nmake test']) blocked(run(root, c, { agent: SUBAGENT }), /only its own test files/);
+  });
+
+  // @scenario workflow/test-runs :: Two heredocs on one line
+  test('two heredocs on one line take their bodies one after the other', () => {
+    const root = project(MAKE);
+    passes(run(root, 'cat > a.md <<A && cat > b.md <<B\nmake test\nA\nmake test\nB', { agent: SUBAGENT }));
+    // the second delimiter ends the second body: a line after it is matched again
+    blocked(run(root, 'cat > a.md <<A && cat > b.md <<B\nmake test\nA\nmake test\nB\nmake test', { agent: SUBAGENT }), /only its own test files/);
+  });
+
+  // @scenario workflow/test-runs :: Heredoc without a delimiter line
+  test('a heredoc without a delimiter line skips the rest of the command line', () => {
+    passes(run(project(MAKE), 'cat > notes.md <<EOF\nmake test', { agent: SUBAGENT }));
+  });
+
+  // @scenario workflow/test-runs :: Here-string is not a heredoc
+  test('a here-string <<< and a << inside quotes start no heredoc', () => {
+    const root = project(MAKE);
+    for (const c of ['cat <<<EOF\nmake test', 'cat <<< "text"\nmake test', 'echo "<<EOF"\nmake test\nEOF', "echo '<<EOF'\nmake test"]) blocked(run(root, c, { agent: SUBAGENT }), /only its own test files/);
+  });
 });
 
 describe('test-run-guard: a long full suite in the foreground', () => {
@@ -209,6 +276,32 @@ describe('test-run-guard: a long full suite in the foreground', () => {
 
   test('a foreground one-file run is never blocked by the hook', () => {
     passes(run(project(MAKE_12.replace('— 1 min', '— 3 min')), 'make test FILE=a.py'));
+  });
+
+  // @scenario workflow/test-runs :: The kit lets the foreground run pass
+  test('a task-implementer foreground one-file run of 3 minutes with its output in a log file passes', () => {
+    const root = project(MAKE_12.replace('— 1 min', '— 3 min'));
+    passes(run(root, 'make test FILE=api/tests/test_orders.py > /tmp/sdd-g2-orders-20261220T101500.log 2>&1', { agent: SUBAGENT }));
+  });
+});
+
+describe('test-run-guard: the full suite with its output in a log file', () => {
+  // @scenario workflow/test-runs :: Full suite with its output in a log file inside a subagent
+  test('a task-implementer running the full suite into a log file is blocked, in the foreground and in the background', () => {
+    const root = project(MAKE);
+    const cmd = 'make test > /tmp/sdd-g2-full-20261220T101500.log 2>&1';
+    const r = run(root, cmd, { agent: SUBAGENT });
+    blocked(r, /only its own test files, each with `make test FILE=<file>`/);
+    assert.match(r.stderr, /the full suite runs only when the developer asks for it, by the main agent/);
+    blocked(run(root, cmd, { agent: SUBAGENT, background: true }), /only its own test files/);
+  });
+
+  // @scenario workflow/test-runs :: Full suite with its output in a log file in the background
+  test('the main agent running the 12-minute full suite into a log file in the background passes', () => {
+    const root = project(MAKE_12);
+    const cmd = 'make test > /tmp/sdd-full-20261220T101500.log 2>&1';
+    passes(run(root, cmd, { background: true }));
+    blocked(run(root, cmd), /in the background/);
   });
 });
 

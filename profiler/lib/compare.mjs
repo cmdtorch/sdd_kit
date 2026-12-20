@@ -1,10 +1,14 @@
-// The comparison of two JSON results (profile.json, format 1) of the session profiler (design.md "Result format").
+// The comparison of two JSON results (profile.json, format 1 or 2) of the session profiler (design.md "Result format").
 //
 //   readResult(file, fail)  the parsed result of a file, or fail(message) naming the file
 //   labelOf(result, file)   the column label: the change name with the kit version in brackets, or the file name
 //   compareRows(base, next) the rows: metric, base value, new value and unit (null value: the metric is missing)
-//   toComparison(...)       the Markdown output: a note when the break thresholds differ, then the table
+//   toComparison(...)       the Markdown output: a note when the format versions or the break thresholds differ,
+//                           then the table
 //
+// Format 2 counts the elapsed time, the kinds of time, the test and E2E rows and the hook blocks differently from
+// format 1, and adds the test and E2E rows; a format-1 result has no value for them. Two results of different
+// versions are still compared, with a note.
 // A row is `grown` when its new value is more than 10 % above a non-zero base value. The comparison never fails
 // because a metric grew; only an unreadable result is an error.
 import { readFileSync } from 'node:fs';
@@ -12,6 +16,9 @@ import { basename } from 'node:path';
 import { KINDS } from './timeline.mjs';
 import { STAGES } from './change.mjs';
 import { FORMAT, WASTE_KINDS } from './render.mjs';
+
+/** The format versions the comparison reads; FORMAT is the version that report writes. */
+export const KNOWN_FORMATS = [1, FORMAT];
 
 const KIND_NAMES = {
   subagents: 'subagents',
@@ -58,9 +65,9 @@ export function readResult(file, fail) {
     fail(`the result file ${file} is not valid JSON`);
   }
   if (result === null || typeof result !== 'object' || Array.isArray(result)) fail(`the result file ${file} is not a profiler result`);
-  if (result.format !== FORMAT) {
+  if (!KNOWN_FORMATS.includes(result.format)) {
     const version = result.format === undefined ? 'none' : JSON.stringify(result.format);
-    fail(`the result file ${file} has format version ${version}; known: ${FORMAT}`);
+    fail(`the result file ${file} has format version ${version}; known: ${KNOWN_FORMATS.join(', ')}`);
   }
   return result;
 }
@@ -87,12 +94,22 @@ export function compareRows(base, next) {
   // a kind added after a result was written (`background`) is 0 in that result
   const kindMs = (r, k) => value(r.time?.[k]) ?? (k === 'background' && r.time && typeof r.time === 'object' ? 0 : null);
   for (const k of KINDS) add(`time: ${KIND_NAMES[k] ?? k}`, 'ms', (r) => kindMs(r, k));
+  // the test and E2E rows: a format-1 result has no value for them
+  const v2 = (of) => (r) => (r.format === 1 ? null : value(of(r)));
+  add('time: tests inside subagents', 'ms', v2((r) => r.testTime?.subagentTestMs));
+  add('time: E2E inside subagents', 'ms', v2((r) => r.testTime?.subagentE2eMs));
+  add('time: test and E2E in all', 'ms', v2((r) => r.testTime?.testAndE2eMs));
   const stagesOf = (r) => (Array.isArray(r.stages) ? r.stages.map((s) => s?.stage) : []);
   const present = new Set([...stagesOf(base), ...stagesOf(next)]);
   const ordered = [...STAGES.filter((s) => present.has(s)), ...[...present].filter((s) => s && !STAGES.includes(s))];
   for (const s of ordered) add(`stage: ${STAGE_NAMES[s] ?? s}`, 'ms', (r) => stageMs(r, s));
   for (const [k, name] of TOKEN_KINDS) add(`tokens: ${name}`, 'count', (r) => value(r.tokens?.total?.[k]));
   add('subagents', 'count', (r) => (Array.isArray(r.subagents) ? r.subagents.length : null));
+  add('test runs', 'count', v2((r) => r.testRuns?.test?.count));
+  add('E2E runs', 'count', v2((r) => r.testRuns?.e2e?.count));
+  const both = (r, key) => (r.testRuns ? (value(r.testRuns.test?.[key]) ?? 0) + (value(r.testRuns.e2e?.[key]) ?? 0) : null);
+  add('reruns after a failure', 'count', v2((r) => both(r, 'rerunsAfterFailure')));
+  add('red runs', 'count', v2((r) => both(r, 'red')));
   for (const [key, title] of WASTE_KINDS) {
     add(`waste count: ${title}`, 'count', (r) => value(r.waste?.[key]?.count));
     const unit = (base.waste?.[key]?.unit ?? next.waste?.[key]?.unit) === 'tokens' ? 'count' : 'ms';
@@ -133,6 +150,12 @@ const cell = (v) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').repla
  */
 export function toComparison({ base, baseFile, next, nextFile }) {
   const out = ['# Profile comparison', ''];
+  if (base.format !== next.format) {
+    out.push(
+      `Note: the results have different format versions (base: ${base.format}, new: ${next.format}), so the elapsed time, the kinds of time, the test and E2E rows and the hook blocks are counted differently.`,
+      '',
+    );
+  }
   const baseBreak = value(base.thresholds?.breakAfterMs);
   const nextBreak = value(next.thresholds?.breakAfterMs);
   if (baseBreak !== nextBreak) {

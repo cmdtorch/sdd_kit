@@ -51,8 +51,10 @@ describe('a task group runs only its own test files', () => {
   });
 
   // @scenario workflow/test-runs :: Fix after a failing own test
-  test('after a fix of an own test the group reruns that file or only the failed tests, no wider run', () => {
-    assert.match(bullet('Own test files only'), /After a fix for a failing own test, rerun that test file, or only the failed tests with the failed-only command, and no wider run/);
+  test('after a fix of an own test the group reruns only the failing test files with the one-file command, no wider run', () => {
+    const b = bullet('Own test files only');
+    assert.match(b, /After a fix for a failing own test, rerun only the failing test files, each with the one-file command, and no wider run/);
+    assert.doesNotMatch(b, /or only the failed tests/);
   });
 
   // @scenario workflow/test-runs :: Change stamped by an older kit
@@ -81,10 +83,12 @@ describe('fix subagents and the end run of the change\'s own tests', () => {
   // @scenario workflow/test-runs :: Review fix
   test('every fix subagent runs only the test files of its work; a review fix runs its one file', () => {
     const s = bullet('Fix subagents too');
-    assert.match(s, /Every other implementation subagent of apply \(a replacement, a collision fix, a review fix, a fix after the end run\) runs only the test files of its work, with the one-file or the failed-only command, and no folder or full-suite run/);
+    assert.match(s, /Every other implementation subagent of apply \(a replacement, a collision fix, a review fix, a fix after the end run\) runs only the test files of its work, each with the one-file command, and no folder, failed-only or full-suite run/);
+    assert.doesNotMatch(s, /with the one-file or the failed-only command/);
     assert.match(s, /a subagent that strengthens the assertions of `api\/tests\/test_orders\.py` after the test review runs `api\/tests\/test_orders\.py` with the one-file command and no wider run/);
     assert.match(s, /The subagents of the E2E stage keep running the E2E tests through `e2e-run\.mjs`/);
-    assert.match(implementer(), /on a fix the test files of the fix, or only the failed tests/);
+    assert.match(implementer(), /on a fix \(a replacement, a collision fix, a review fix, a fix after the end run\) the test files of the fix\. Run them each with the one-file command/);
+    assert.doesNotMatch(implementer(), /or only the failed tests/);
   });
 
   // @scenario workflow/test-runs :: End run of the change's own test files
@@ -99,8 +103,9 @@ describe('fix subagents and the end run of the change\'s own tests', () => {
   // @scenario workflow/test-runs :: Only the failing files run again
   test('after a failing end run only the failing files run again, in the fix subagent and then in the main agent', () => {
     const s = section('testing.md', 6);
-    assert.match(s, /When a test fails, the failing files go to one fix subagent with the failing output \(§7\); it reruns only those files, or only the failed tests with the failed-only command\. Afterwards run again yourself only the failing files and the failed quality checks, not the other own files: no second run of all of them/);
+    assert.match(s, /When a test fails, the failing files go to one fix subagent with the failing output \(§7\); it reruns only those files, each with the one-file command\. Afterwards run again yourself only the failing files, each with the one-file command, and the failed quality checks, not the other own files: no second run of all of them/);
     assert.match(s, /Example: the end run reports a failing test in `web\/src\/cart\.test\.ts` only: the fix subagent reruns `web\/src\/cart\.test\.ts`, and then you run `web\/src\/cart\.test\.ts` again, not the other own files/);
+    assert.doesNotMatch(s, /or only the failed tests with the failed-only command/);
   });
 
   // @scenario workflow/test-runs :: Tests of two groups after a collision
@@ -162,14 +167,22 @@ describe('a long run goes into the background', () => {
   });
 
   // @scenario workflow/test-runs :: Failed-only run without a duration
-  test('a failed-only run without a duration starts in the background', () => {
-    assert.match(longRuns(), /a failed-only command without a duration starts in the background/);
-    assert.match(implementer(), /Start a long run \(2 minutes or more written in the file, or a failed-only run without a duration\) in the background and wait for the notice that it ended; never wait with sleep-and-check commands/);
+  test('the main agent starts a failed-only run without a duration in the background; a subagent starts no run in the background', () => {
+    const s = longRuns();
+    assert.match(s, /Long runs in the background, for the main agent, on every change/);
+    assert.match(s, /a failed-only command without a duration starts in the background/);
+    // the failed-only run is the main agent's own, while no subagent runs
+    assert.match(bullet('The failed-only command only while no subagent runs'), /You use the failed-only command only for your own reruns while no subagent runs/);
+    // a subagent's own rule is the foreground run with the 10-minute limit, stated in its definition
+    assert.match(s, /A `task-implementer` subagent instead starts every run in the foreground with the 10-minute limit \(the section `## Tests` of its definition\)/);
+    assert.match(implementer(), /Never start a run in the background and never wait for a run with sleep-and-check commands/);
+    assert.doesNotMatch(implementer(), /Start a long run/);
   });
 
   // @scenario workflow/test-runs :: One-file run of 3 minutes
-  test('a one-file run of 3 minutes starts in the background', () => {
-    assert.match(longRuns(), /a one-file command written as `— 3 min` starts in the background/);
+  test('a one-file run of 3 minutes in the main agent\'s end run starts in the background', () => {
+    assert.match(longRuns(), /a one-file command written as `— 3 min` starts in the background in your end run of the change's own tests/);
+    assert.match(section('testing.md', 6), /Start a run of the end run in the background when it is long \(§5\): a one-file command written as `— 3 min` starts in the background/);
   });
 });
 
@@ -259,11 +272,96 @@ describe('independent work goes on before the stop for a command', () => {
     const s = section('subagents.md', 7);
     assert.match(s, /Handle it like the environment stop: let the running subagents finish, complete through subagents the groups that do not need that command and do not depend on the stopped group, then show the developer the command and its output/);
     assert.match(s, /Example: in a meta-repository the one-file command of the `backend` section does not work and a `\[frontend\]` group does not depend on the stopped `\[backend\]` group: complete the frontend group through a subagent, then show the developer the backend command and its output/);
-    assert.match(section('apply.md', 2), /The same holds for a test command that does not work \(`openspec\/protocols\/subagents\.md` §7\)/);
+    assert.match(section('apply.md', 2), /The same holds for a test command that does not work, a failing check and a run cut at the time limit \(`openspec\/protocols\/subagents\.md` §7\)/);
   });
 
   // @scenario workflow/test-commands :: Every remaining group needs the command
   test('when every remaining group needs the command, no further group starts', () => {
     assert.match(section('subagents.md', 7), /When every remaining group needs the command, for example in a project with one repository where the one-file command does not work, start no further group and ask the developer/);
+  });
+});
+
+describe('the main agent\'s rules of the lighter test loop', () => {
+  // @scenario workflow/test-runs :: Full quality checks stay in the end run
+  test('the project\'s full quality checks run once in the end run, also with a quick check in the file', () => {
+    const s = section('testing.md', 6);
+    assert.match(s, /The project's quality checks run here, once, also when `openspec\/test-commands\.md` has a `Quick check` item: with a README that names `make lint` and `make build`, run `make lint` and `make build` once/);
+    assert.match(bullet('No wider run'), /A subagent runs no quality check but the quick check of §8; the project's full quality checks \(lint, types, build\) run once, in your end run of the change's own tests \(§6\)/);
+  });
+
+  test('every test run and quality-check run of apply writes its output to a log file in the system temporary folder', () => {
+    const b = bullet('Test output in a log file');
+    assert.match(b, /Every test run and quality-check run of apply, yours or a subagent's, sends its full output \(standard output and standard error\) to a new log file in the system temporary folder, never under the project folder, with a name no other run uses/);
+    assert.match(b, /`make test FILE=api\/tests\/test_orders\.py > \$\{TMPDIR:-\/tmp\}\/sdd-<change>-<group or task>-<YYYYMMDDTHHMMSS>\.log 2>&1`/);
+    assert.match(b, /Read the end of the log, or search it; never pipe a run into `tail`, `head` or `grep`/);
+    assert.match(b, /E2E runs through `e2e-run\.mjs` do not change/);
+  });
+
+  // @scenario workflow/test-runs :: Failure without its details at the end of the log
+  test('a failure without its details at the end of the log is searched in the same log, not run again', () => {
+    const b = bullet('No rerun only for the output');
+    assert.match(b, /Never run a test command or a quality check again without an edit in between only to see more of its output: read more of the same log/);
+    assert.match(b, /the end of the log of a failed run of `api\/tests\/test_orders\.py` names one failing test but not its error message: search the same log for that test's error message, and do not run `api\/tests\/test_orders\.py` again before you edit a file/);
+    assert.match(implementer(), /Never run a command again without an edit in between only to see more of its output: read more of the same log/);
+  });
+
+  // @scenario workflow/test-runs :: Rerun after the environment was fixed
+  test('a rerun without an edit is allowed after the environment was fixed', () => {
+    assert.match(bullet('No rerun only for the output'), /A rerun without an edit is allowed after the environment was fixed: the run of `api\/tests\/test_orders\.py` failed because the test database was not running, and after the environment stop the developer started it: run `api\/tests\/test_orders\.py` again/);
+  });
+
+  // @scenario workflow/test-runs :: Rerun after a wait for the shared test database
+  test('a rerun without an edit is allowed after a wait for a shared test resource', () => {
+    assert.match(bullet('No rerun only for the output'), /after a wait for a shared test resource: groups 2 and 3 both name `Shared: database` and use one fixed test database, and group 3's run of `api\/tests\/test_cart\.py` ended with "database is locked" while group 2's run held it: once group 2's run has ended, group 3 runs `api\/tests\/test_cart\.py` again/);
+  });
+
+  // @scenario workflow/test-runs :: Rerun after the developer's answer to a stop
+  test('a rerun without an edit is allowed after the developer\'s answer to a stop', () => {
+    assert.match(bullet('No rerun only for the output'), /after the developer's answer to a stop: a group stopped because its test needed a seed file, and the developer answered that the file is now in place: the new subagent that gets the rest of the group runs the group's failing test file again/);
+  });
+
+  // @scenario workflow/test-runs :: Main agent after the end-run fix
+  test('after the end-run fix the main agent reruns the failing files with the one-file command, not the failed-only command', () => {
+    assert.match(section('testing.md', 6), /with ``One file: `make test FILE=<file>` `` and ``Failed only: `make test-failed` `` in the file, you run `make test FILE=web\/src\/cart\.test\.ts` after the fix subagent, and not `make test-failed`/);
+    assert.match(bullet('The failed-only command only while no subagent runs'), /After the end-run fix you run the failing test files with the one-file command \(§6\)/);
+    const s8 = section('subagents.md', 8);
+    assert.match(s8, /Then run the failed commands again yourself: only the failing files, each with the one-file command and not the failed-only command, and the failed quality checks, no second run of all the own test files/);
+  });
+
+  // @scenario workflow/test-runs :: Main agent reruns the full suite's failures
+  test('the main agent reruns the failures of a requested full suite with the failed-only command, in the background', () => {
+    assert.match(bullet('The failed-only command only while no subagent runs'), /for example to rerun the failures of a full suite the developer asked for: ``Failed only: `make test-failed` `` without a duration runs in the background/);
+  });
+
+  // @scenario workflow/test-runs :: No failed-only run while a subagent runs
+  test('while a subagent runs, the main agent reruns a failing file with the one-file command', () => {
+    const b = bullet('The failed-only command only while no subagent runs');
+    assert.match(b, /A subagent never uses the failed-only command: parallel groups share the working folder and the test tool's last-run state/);
+    assert.match(b, /While a subagent runs, rerun a failing file with the one-file command: the failing test file `api\/tests\/test_orders\.py` of the collision check of groups 2 and 3, while the subagent of group 4 still runs, runs with the one-file command, not `make test-failed`/);
+  });
+
+  test('a subagent\'s time-limit stop is handled like a command stop and never run in the background by the main agent', () => {
+    assert.match(bullet('A subagent\'s time-limit stop'), /When a subagent stops because a command is written as longer than 10 minutes or its run reached the 10-minute limit, handle it like the stop for a command that does not work \(`openspec\/protocols\/subagents\.md` §7\); do not start that command in the background yourself/);
+  });
+
+  // @scenario workflow/test-runs :: Change stamped 0.12.0 after the update
+  test('the rules on the quick check, the log file, the rerun after a fix and the foreground runs name no kit version', () => {
+    const versionWording = /\d+\.\d+\.\d+|stamped (below|before)|older kit|older change|earlier rule|without the stamp/i;
+    for (const title of ['Own test files only', 'Fix subagents too', 'Test output in a log file', 'No rerun only for the output', 'The failed-only command only while no subagent runs', 'A subagent\'s time-limit stop']) {
+      assert.doesNotMatch(bullet(title), versionWording, `"${title}" names a version`);
+    }
+    const s8 = section('testing.md', 8);
+    const quickAt = s8.indexOf('- The optional `Quick check` item');
+    const quickEnd = s8.indexOf('- Every other line is free text');
+    assert.ok(quickAt >= 0 && quickEnd > quickAt, 'the quick-check bullet of §8 and the bullet after it');
+    const quick = s8.slice(quickAt, quickEnd);
+    assert.doesNotMatch(quick, versionWording);
+    // the definition's ## Tests names no kit version and keeps no earlier rule
+    const t = implementer();
+    const testsAt = t.indexOf('## Tests');
+    const testsEnd = t.indexOf('## Report');
+    assert.ok(testsAt >= 0 && testsEnd > testsAt, 'the sections ## Tests and ## Report');
+    const tests = t.slice(testsAt, testsEnd);
+    assert.doesNotMatch(tests, /\d+\.\d+\.\d+|older kit|older change|earlier rule|stamped (below|before)/i);
   });
 });

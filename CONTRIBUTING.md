@@ -67,19 +67,54 @@ node profiler/profile.mjs report --change <name> --test-command "mise run be:tes
 node profiler/profile.mjs compare <base>/profile.json <new>/profile.json
 ```
 
-- `report` prints a Markdown report. With `--out` it also writes `report.md` and `profile.json` (format version 1)
+- `report` prints a Markdown report. With `--out` it also writes `report.md` and `profile.json` (format version 2)
   into that folder, creates the folder when missing and overwrites both files. It needs a change name, session
-  files, or both; with only files it covers each whole file and shows no stages.
+  files, or both; with only files it covers each whole file and shows no stages. The kit version comes from a read
+  of the change's `.openspec.yaml` in a log; when no log shows it, from `openspec/changes/<name>/.openspec.yaml`
+  (otherwise the archived folder) under the working folder (`cwd`) of the covered sessions.
+- **The current change.** Inside a session, a main-session tool call that names exactly one change makes it the
+  current change; a call that names none or several keeps it, and a read of another change's archived folder names
+  nothing. The report counts only the spans in which the profiled change is current: a span ends where another
+  change becomes current, the last one at the last call that names the change. The "Sessions" table names each other
+  change current between the first and the last span, with its minutes. When two changes are worked on in parallel
+  in one session, each moment goes to the current change only: a change whose subagents run while the main session
+  works on another change is under-counted, so read the report of such a session with that in mind.
+- **Runs and time differ.** "Test and E2E runs" counts every run that starts in the counted part, with its whole
+  time; "Test and E2E time in all" clips the time to the counted part. So the two can differ.
 - `compare` prints one table row per metric with both values, the difference and the difference in percent, and
-  marks a metric that grew by more than 10 % as `grown`. It exits 1 only on a missing or unreadable result, never
-  because a metric grew.
-- Neither output holds a prompt, an answer or file content: only numbers, times, names, file paths and the start of
-  each shell command (120 characters at most, secrets masked as `***`). Still read a report before you share it.
+  marks a metric that grew by more than 10 % as `grown`. It exits 1 only on a missing or unreadable result or a format
+  version other than 1 and 2, never because a metric grew. After the kinds of time come the rows
+  `time: tests inside subagents`, `time: E2E inside subagents` and `time: test and E2E in all`; after the subagent
+  count come `test runs`, `E2E runs`, `reruns after a failure` and `red runs` (the last two count test and E2E runs
+  together). A format-1 result has no value (`—`) in these rows. A format-1 and a format-2 result still compare, with a
+  note above the table that names both versions: format 2 counts the elapsed time, the kinds of time, the test and
+  E2E rows and the hook blocks differently, so read those rows as different counts, not as a change of the kit.
+- Neither output holds a prompt, an answer or file content: only numbers, times, names, file paths, the start of
+  each shell command and the first line of each hook block message (120 characters at most, secrets masked as
+  `***`). Still read a report before you share it.
 - The thresholds of the waste list are fixed, so two reports compare; only the logs folder, the break threshold and
   the test commands have options. `profile.json` records the `--test-command` prefixes in `thresholds.testCommands`.
-- A test run is a shell command of a common test runner (`npm test`, `pytest`, `go test` and others) or a
-  task-runner task named with `test` (`mise run be:test`, `make test`, `npm run test:unit`). Give a project's other
-  test commands with `--test-command <prefix>`, once per prefix, such as `--test-command "mise run fe:integration"`.
+- A test run is a shell command of a common test runner (`npm test`, `pytest`, `go test` and others, also after
+  `time`, `npx` or inside `for … do …; done`) or a task-runner task named with `test` (`mise run be:test`,
+  `make test`, `npm run test:unit`). An E2E run runs `e2e-run.mjs` or `playwright test`, or a task named with `e2e`;
+  only `e2e-run.mjs` starts the E2E stage. Give a project's other test commands with `--test-command <prefix>`, once
+  per prefix, such as `--test-command "mise run fe:integration"`.
+- **Background and subagent test time.** A background test or E2E run lasts from its call to the task notification
+  that carries its tool-use id, and counts as test or E2E time, not as background work. The kinds of time give every
+  moment one kind (subagents first), so a run inside a subagent is under `subagents`; the lines "Tests inside
+  subagents" and "E2E inside subagents" under the kinds show those moments, counted once, and "Test and E2E time in
+  all" adds them to the test and E2E kinds. "Test time by stage" shows per stage the runs that start in it and the
+  minutes of that time in all.
+- **The "Test runs" section** counts the test and E2E runs, subagent runs included, by scope read from the path
+  words of the run command (no disk access): full suite (no path, or only `.` or `./...`), one file (one path with a
+  file extension), folder (paths without one), other (several files, a glob, a `$variable`). Option values are no
+  paths. Each log apart, in run order, it counts reruns without a write, reruns after a failure (and of these the
+  narrowed ones) and red runs. A run failed when its result is an error (a pipe such as `npm test | tail` hides the
+  exit code) or its background notification has the status `failed`; a red run is a failed run after writes only to
+  test files (a `test`, `tests`, `spec`, `__tests__` or `e2e` folder, or `test`/`spec` as a word of the file name).
+- **Hook blocks.** A tool call blocked by a hook counts once, whether the log shows a hook blocking attachment, an
+  error result starting `PreToolUse:<tool> hook error` or `PostToolUse:<tool> hook error`, or both. The "Hook
+  blocks" table lists the blocks by hook and message (the first line of the block, masked and cut like a command).
 - Give `--logs` a folder that holds only the profiled project, so your own session (which runs the profiler and may
   name the change) is not counted. Its project folders may be symbolic links to the real ones in
   `~/.claude/projects`; a broken link is skipped.

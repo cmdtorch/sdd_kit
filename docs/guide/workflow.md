@@ -93,8 +93,11 @@ proposal → Technical round → specs → spec review → digest → design →
   - Full suite: `make test` — 12 min
   ```
 
-  Only test commands go there: lint, type checks and build stay in your instructions. In a meta-repository the
-  root's file has a section `## Repository: <name>` per clone.
+  Only test commands go there: lint, type checks and build stay in your instructions. One exception, which you add
+  by hand (the agent never proposes it): a `Quick check` item, a quality-check command for single files with the
+  placeholder `<files>`, for example ``- Quick check: `npx eslint <files>` ``. An item without `<files>` counts as
+  no quick check. In a meta-repository the root's file has a section `## Repository: <name>` per clone, each with its
+  own items.
 - **Early start check.** When your instructions name the command that starts the application and its address,
   the agent starts it once and stops it again, even when the change may not need it, so a broken environment
   shows up before the proposal. Without those instructions it skips the check and asks nothing. When the check
@@ -203,7 +206,14 @@ do not depend on it.
 **Only the change's own tests.** On every change, also one started on an older kit, apply runs only the change's
 own test files: the ones it creates or changes and the existing test files of the code it changes, each with the
 one-file command of `openspec/test-commands.md`, never a folder of tests or the full suite. After the last task
-group the agent runs all of them once, with the quality checks; after a fix only the failing files run again. The
+group the agent runs all of them once, with the quality checks; after a fix only the failing files run again, each
+with the one-file command. Every test run sends its full output to a log file in the system temporary folder, and
+the agent reads that file instead of running the tests again only to see more output. A subagent runs its tests in
+the foreground with a 10-minute limit; a command written as longer than 10 minutes, or a run that reaches the
+limit, stops the group, and the agent shows you the command and the end of its log and suggests writing the
+duration or a narrower command. With a `Quick check` item, each subagent runs it once on the files it created or
+changed after its tests pass, with two fix attempts of its own; a check that still fails stops like a failing test.
+Without one, subagents run no lint or type check: the project's full quality checks run once, at the end. The
 full suite runs only when you ask for it: the agent first says how long it takes (the duration of the `Full suite`
 line, or that none is written). Its absence never blocks apply or the archive; your CI still runs it. The
 `test-run-guard` hook blocks the full suite inside an implementation subagent and a long full suite started in the

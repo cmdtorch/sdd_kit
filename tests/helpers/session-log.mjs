@@ -11,6 +11,9 @@
 //   agent.human('10:01:00', 'task text').model('10:01:10', { usage: { cacheRead: 21000 } });
 //   const file = log.write(logsDir); // <logsDir>/<project>/s1.jsonl, subagents in <logsDir>/<project>/s1/subagents/
 //
+// `sessionLog({ cwd: '/work/app' })` writes that working folder into every record (and the subagents' records),
+// as Claude Code does; without `cwd` no record has one.
+//
 // Times: a number is epoch ms; `HH:MM[:SS[.mmm]]` is that time of the builder's `day` (UTC); any other string is
 // parsed as an ISO date. Every method returns the builder, so calls chain; `subagent()` returns the subagent's
 // own builder.
@@ -31,17 +34,18 @@ export function toMs(at, day = '2026-01-01') {
 
 /**
  * A builder of one session log (a main session, or a subagent when made by `subagent()`).
- * @param {{ id?: string, project?: string, day?: string }} [options]
+ * @param {{ id?: string, project?: string, day?: string, cwd?: string }} [options]
  */
-export function sessionLog({ id = 'session-1', project = 'project-a', day = '2026-01-01' } = {}) {
-  return new SessionLog({ id, project, day, sidechain: null });
+export function sessionLog({ id = 'session-1', project = 'project-a', day = '2026-01-01', cwd = null } = {}) {
+  return new SessionLog({ id, project, day, cwd, sidechain: null });
 }
 
 class SessionLog {
-  constructor({ id, project, day, sidechain }) {
+  constructor({ id, project, day, cwd = null, sidechain }) {
     this.id = id;
     this.project = project;
     this.day = day;
+    this.cwd = cwd;
     this.sidechain = sidechain; // null for a main session, else { agentId, meta } of a subagent
     this.lines = [];
     this.subagents = [];
@@ -56,6 +60,7 @@ class SessionLog {
       ...(this.sidechain ? { agentId: this.sidechain.agentId } : {}),
       uuid: `${this.id}-u${this.n}`,
       timestamp: new Date(toMs(at, this.day)).toISOString(),
+      ...(this.cwd ? { cwd: this.cwd } : {}),
       sessionId: this.id,
       version: '2.1.334',
     };
@@ -90,13 +95,15 @@ class SessionLog {
   }
 
   /** A task notification: a user record that tells the agent that background work (a background subagent, a
-   * background command or a monitor) ended; the text starts with `<task-notification>`. */
-  notification(at, taskId = 'task-1') {
-    return this.record({
-      ...this.base(at),
-      type: 'user',
-      message: { role: 'user', content: `<task-notification>\n<task-id>${taskId}</task-id>\n<status>completed</status>\n</task-notification>` },
-    });
+   * background command or a monitor) ended; the text starts with `<task-notification>`. `toolUseId` adds the
+   * `<tool-use-id>` of the call that started a background command; `summary` adds a `<summary>` line. */
+  notification(at, taskId = 'task-1', { toolUseId = null, status = 'completed', summary = null } = {}) {
+    const lines = ['<task-notification>', `<task-id>${taskId}</task-id>`];
+    if (toolUseId) lines.push(`<tool-use-id>${toolUseId}</tool-use-id>`);
+    lines.push(`<status>${status}</status>`);
+    if (summary) lines.push(`<summary>${summary}</summary>`);
+    lines.push('</task-notification>');
+    return this.record({ ...this.base(at), type: 'user', message: { role: 'user', content: lines.join('\n') } });
   }
 
   /**
@@ -211,6 +218,7 @@ class SessionLog {
       id: this.id,
       project: this.project,
       day: this.day,
+      cwd: this.cwd,
       sidechain: { agentId: id, meta: meta ? { agentType: type, description, toolUseId } : null },
     });
     this.subagents.push(child);

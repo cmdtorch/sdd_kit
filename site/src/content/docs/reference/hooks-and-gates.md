@@ -18,6 +18,10 @@ will meet.
 | Hub upload | the agent ends its turn, with the Hub on | uploads the changes whose files changed to the Hub, and marks archived changes there; never blocks and never writes a file |
 | Hub answers | session start and each message, with the Hub on | tells the agent which changes have client answers not pulled yet; never blocks and never writes a file |
 
+The test-run guard judges only the full-suite command of `openspec/test-commands.md`. The other test-run rules
+(output in a log file, a subagent's foreground runs with a 10-minute limit, the quick check) are rules the agent
+reads, not hooks.
+
 The two Hub hooks do nothing unless `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set. A Hub that is down or slow costs
 a few seconds and one line of notice per session.
 

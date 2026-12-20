@@ -1,11 +1,12 @@
-// Hook counts, test-run counts, token totals, the seven kinds of waste and the two top lists of a report. Pure:
+// Hook counts, token totals, the seven kinds of waste and the two top lists of a report. Pure:
 // it reads the events of session.mjs and returns plain objects. Records of subagents count everywhere here.
 //
 // `eventsList` holds the main sessions of a report. Each entry is either the events of buildEvents(session), or
 // `{ sessionId, events, range }` where `range` = [start, end] (epoch ms) is the session's counted part. Without a
-// range the whole session counts. An item of a main session counts when its time is inside the range: a tool call
-// by its start, a model call, hook run or hook block by its end. A subagent counts as a whole when it starts inside
-// the range.
+// range the whole session counts. An entry may also hold `inRange(t)`, a test of a moment that replaces the range
+// (profile.mjs passes the spans of the change of change.mjs inSpans). An item of a main session counts when its
+// time is inside the range: a tool call by its start, a model call, hook run or hook block by its end. A subagent
+// counts as a whole when it starts inside the range.
 //
 // Labels hold only a tool name, a file path or a shell command (the caller masks and cuts them); never a prompt,
 // an answer, a tool result or other tool input.
@@ -51,10 +52,13 @@ function logsOf(eventsList) {
     if (!events || !Array.isArray(events.modelCalls)) continue;
     const sessionId = entry.sessionId ?? null;
     const range = Array.isArray(entry.range) ? entry.range : null;
-    const inRange = range ? (t) => t !== null && t >= range[0] && t <= range[1] : () => true;
+    const inRange =
+      typeof entry.inRange === 'function'
+        ? (t) => t !== null && entry.inRange(t)
+        : range ? (t) => t !== null && t >= range[0] && t <= range[1] : () => true;
     logs.push({ sessionId, agentId: null, subagent: null, events, inRange });
     for (const sub of events.subagents ?? []) {
-      if (range && !inRange(sub.start)) continue;
+      if ((range || entry.inRange) && !inRange(sub.start)) continue;
       logs.push({ sessionId, agentId: sub.id ?? null, subagent: sub, events: sub.events, inRange: () => true });
     }
   }
@@ -64,9 +68,41 @@ function logsOf(eventsList) {
 const toolsOf = (log) => log.events.toolCalls.filter((t) => log.inRange(t.start));
 const modelCallsOf = (log) => log.events.modelCalls.filter((c) => log.inRange(c.end));
 
+const CALL_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
+
 /**
- * Hook counts per hook name, longest run time first: runs, run time `ms`, `blocked` (PreToolUse blocks) and
- * `keptTurns` (Stop or SubagentStop blocks).
+ * The hook blocks of the counted part, one per blocked tool call: a call blocked by a `PreToolUse` or `PostToolUse`
+ * hook can show both a `hook_blocking_error` attachment and an error result with the same tool-use id; it counts
+ * once, with the message of the result (the attachment's when there is no result). Other blocks (Stop,
+ * SubagentStop) count each.
+ * @returns {Array<{ hookName: string, hookEvent: string, message: string|null }>}
+ */
+function blocksOf(eventsList) {
+  const blocks = [];
+  for (const log of logsOf(eventsList)) {
+    const byCall = new Map();
+    for (const block of log.events.hookBlocks ?? []) {
+      if (!log.inRange(block.time)) continue;
+      const key = CALL_EVENTS.has(block.hookEvent) && block.toolUseId ? block.toolUseId : null;
+      const seen = key === null ? null : byCall.get(key);
+      if (seen) {
+        if (block.message && (!seen.message || (block.source === 'result' && seen.source !== 'result'))) {
+          seen.message = block.message;
+          seen.source = block.source;
+        }
+        continue;
+      }
+      const entry = { hookName: block.hookName, hookEvent: block.hookEvent, message: block.message ?? null, source: block.source };
+      if (key !== null) byCall.set(key, entry);
+      blocks.push(entry);
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Hook counts per hook name, longest run time first: runs, run time `ms`, `blocked` (tool calls blocked by a
+ * PreToolUse or PostToolUse hook, once per call) and `keptTurns` (Stop or SubagentStop blocks).
  * @returns {Array<{ name: string, runs: number, ms: number, blocked: number, keptTurns: number }>}
  */
 export function hookStats(eventsList) {
@@ -82,36 +118,28 @@ export function hookStats(eventsList) {
       h.runs += 1;
       h.ms += run.durationMs;
     }
-    for (const block of log.events.hookBlocks ?? []) {
-      if (!log.inRange(block.time)) continue;
-      const h = get(block.hookName);
-      if (block.hookEvent === 'PreToolUse') h.blocked += 1;
-      else if (block.hookEvent === 'Stop' || block.hookEvent === 'SubagentStop') h.keptTurns += 1;
-    }
+  }
+  for (const block of blocksOf(eventsList)) {
+    const h = get(block.hookName);
+    if (CALL_EVENTS.has(block.hookEvent)) h.blocked += 1;
+    else if (block.hookEvent === 'Stop' || block.hookEvent === 'SubagentStop') h.keptTurns += 1;
   }
   return [...byName.values()].sort((a, b) => b.ms - a.ms || a.name.localeCompare(b.name));
 }
 
 /**
- * Test and E2E runs: shell commands that `classify` names 'test' or 'e2e'.
- * @param {(command: string) => ('e2e'|'test'|null)} [classify]
- * @returns {{ test: { count: number, ms: number }, e2e: { count: number, ms: number },
- *   runs: Array<{ kind: string, label: string, sessionId: string|null, agentId: string|null, start: number, ms: number }> }}
+ * The hook blocks by hook name and message (the first line of the block message, not masked or cut: the caller
+ * masks and cuts it), most frequent first; a blocked call counts once (see hookStats).
+ * @returns {Array<{ hookName: string, message: string|null, count: number }>}
  */
-export function testRuns(eventsList, classify = defaultClassify) {
-  const result = { test: { count: 0, ms: 0 }, e2e: { count: 0, ms: 0 }, runs: [] };
-  for (const log of logsOf(eventsList)) {
-    for (const tool of toolsOf(log)) {
-      const command = commandOf(tool);
-      const kind = command === null ? null : classify(command);
-      if (kind !== 'test' && kind !== 'e2e') continue;
-      const ms = durationOf(tool);
-      result[kind].count += 1;
-      result[kind].ms += ms;
-      result.runs.push({ kind, label: command.trim(), sessionId: log.sessionId, agentId: log.agentId, start: tool.start, ms });
-    }
+export function hookBlockList(eventsList) {
+  const rows = new Map();
+  for (const block of blocksOf(eventsList)) {
+    const key = JSON.stringify([block.hookName, block.message]);
+    if (!rows.has(key)) rows.set(key, { hookName: block.hookName, message: block.message, count: 0 });
+    rows.get(key).count += 1;
   }
-  return result;
+  return [...rows.values()].sort((a, b) => b.count - a.count || a.hookName.localeCompare(b.hookName));
 }
 
 /** Tokens by kind of the main sessions' model calls, of their subagents, and in total. */

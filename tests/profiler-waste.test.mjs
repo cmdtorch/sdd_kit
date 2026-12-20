@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { sessionLog, toMs } from './helpers/session-log.mjs';
 import { readSession } from '../profiler/lib/logs.mjs';
 import { buildEvents } from '../profiler/lib/session.mjs';
-import { THRESHOLDS, hookStats, testRuns, tokenTotals, findWaste, topLists } from '../profiler/lib/waste.mjs';
+import { THRESHOLDS, hookStats, hookBlockList, tokenTotals, findWaste, topLists } from '../profiler/lib/waste.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'profiler-waste-'));
 const T = (at) => toMs(at);
@@ -71,6 +71,54 @@ test('a stop hook that blocked the end of a turn twice counts two turns kept goi
   assert.deepEqual(hook, { name: 'Stop', runs: 1, ms: 200, blocked: 0, keptTurns: 2 });
 });
 
+// @scenario profiler/session-report :: A PostToolUse error in a tool result
+test('an error result that starts with a PostToolUse hook error counts one blocked call for that hook', () => {
+  const log = toolSession([{ name: 'Write', input: { file_path: 'src/a.js' }, isError: true, text: 'PostToolUse:Write hook error: [node h.mjs]: check failed' }]);
+  const stats = hookStats(eventsOf(log));
+  assert.deepEqual(stats, [{ name: 'PostToolUse:Write', runs: 0, ms: 0, blocked: 1, keptTurns: 0 }]);
+  assert.deepEqual(hookBlockList(eventsOf(log)), [{ hookName: 'PostToolUse:Write', message: 'check failed', count: 1 }]);
+});
+
+// @scenario profiler/session-report :: One block recorded twice
+test('a block recorded as an attachment and as an error result of the same call counts once', () => {
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00')
+    .model('10:00:02', { tools: [{ id: 't-w', name: 'Write', input: { file_path: 'src/a.js' } }] })
+    .hookBlock('10:00:03', { name: 'PreToolUse:Write', toolUseId: 't-w' })
+    .result('10:00:03', 't-w', { isError: true, text: 'PreToolUse:Write hook error: [node w.mjs]: write outside the plan' })
+    .model('10:00:05', {});
+  const stats = hookStats(eventsOf(log));
+  assert.deepEqual(stats, [{ name: 'PreToolUse:Write', runs: 0, ms: 0, blocked: 1, keptTurns: 0 }]);
+  assert.deepEqual(hookBlockList(eventsOf(log)), [{ hookName: 'PreToolUse:Write', message: 'write outside the plan', count: 1 }]);
+});
+
+// @scenario profiler/session-report :: The same message twice
+test('two blocks with the same hook and message are one row of the block list with the count 2', () => {
+  const text = 'PreToolUse:Bash hook error: [node g.mjs]: tests need a duration';
+  const log = toolSession([
+    { ...bash('npm test'), isError: true, text },
+    { ...bash('node --test tests/a.test.mjs'), isError: true, text },
+    { ...bash('npm run e2e'), isError: true, text: 'PreToolUse:Bash hook error: [node g.mjs]: other message' },
+  ]);
+  assert.deepEqual(hookBlockList(eventsOf(log)), [
+    { hookName: 'PreToolUse:Bash', message: 'tests need a duration', count: 2 },
+    { hookName: 'PreToolUse:Bash', message: 'other message', count: 1 },
+  ]);
+  assert.equal(hookStats(eventsOf(log))[0].blocked, 3);
+});
+
+test('stop hook blocks with the same tool-use id each count; blocks outside the counted part do not', () => {
+  const log = sessionLog({ id: 's1' })
+    .human('10:00:00')
+    .hookBlock('10:00:02', { name: 'Stop' })
+    .hookBlock('10:00:09', { name: 'Stop' })
+    .hookBlock('11:00:09', { name: 'Stop' });
+  const [entry] = eventsOf(log);
+  const ranged = [{ ...entry, range: [T('10:00:00'), T('10:30:00')] }];
+  assert.equal(hookStats(ranged)[0].keptTurns, 2);
+  assert.deepEqual(hookBlockList(ranged), [{ hookName: 'Stop', message: 'blocked', count: 2 }]);
+});
+
 test('hook records outside the counted part are not counted', () => {
   const log = sessionLog({ id: 's1' })
     .human('10:00:00')
@@ -79,27 +127,6 @@ test('hook records outside the counted part are not counted', () => {
   const [entry] = eventsOf(log);
   const stats = hookStats([{ ...entry, range: [T('10:00:00'), T('10:30:00')] }]);
   assert.equal(stats[0].runs, 1);
-});
-
-// @scenario profiler/session-report :: Test run inside a subagent
-test('a test run inside a subagent is counted', () => {
-  const log = sessionLog({ id: 's1' }).human('10:00:00');
-  log
-    .subagent({ id: 'a1', type: 'task-implementer' })
-    .human('10:00:05', 'task')
-    .model('10:00:10', { tools: [{ id: 'tt', name: 'Bash', input: { command: 'npm test' } }] })
-    .result('10:03:10', 'tt')
-    .model('10:03:15');
-  const runs = testRuns(eventsOf(log));
-  assert.equal(runs.test.count, 1);
-  assert.equal(runs.test.ms, 3 * 60000);
-  assert.equal(runs.e2e.count, 0);
-});
-
-test('test runs use the given classify function', () => {
-  const log = toolSession([bash('make check', 5000), bash('git status')]);
-  const runs = testRuns(eventsOf(log), (cmd) => (cmd === 'make check' ? 'e2e' : null));
-  assert.deepEqual([runs.e2e.count, runs.e2e.ms, runs.test.count], [1, 5000, 0]);
 });
 
 // @scenario profiler/session-report :: Total tokens include subagents

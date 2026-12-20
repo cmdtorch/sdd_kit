@@ -9,8 +9,11 @@
 //     with the Bash tool's background mode (`tool_input.run_in_background`, K20).
 // A part of the command line (split at `;`, `&&`, `||`, `|`, `&`, newlines) matches when its words, after leading
 // VAR=value, the wrappers and trailing redirections are dropped, equal the words of a full-suite command. A command
-// inside a quoted string (`bash -c "…"`) is not looked at. The hook reads no change and no stamp, names no test tool
-// and fails open: no file, `none`, no `Full suite` item or any error blocks nothing.
+// inside a quoted string (`bash -c "…"`) is not looked at, nor is a heredoc body: the lines after `<<WORD`,
+// `<<-WORD` or a quoted word, up to the line that holds only the word (after leading tabs with `<<-`; no such line
+// drops the rest), are dropped before quotes are masked. The operator line and the lines after the delimiter are
+// looked at; a here-string `<<<` and a `<<` inside quotes start no heredoc. The hook reads no change and no stamp,
+// names no test tool and fails open: no file, `none`, no `Full suite` item or any error blocks nothing.
 import { runHook, hookRoot, block } from '../lib/hook-io.mjs';
 import { isMain } from '../lib/report.mjs';
 import { commandParts, words } from '../lib/command-line.mjs';
@@ -46,10 +49,62 @@ function commandWords(part) {
   return w.slice(0, k);
 }
 
+// A heredoc operator at the start of the text: `<<` or `<<-`, an optional space, the word bare (`EOF`, `\EOF`) or in
+// single or double quotes. The caller checks that it is not a here-string `<<<`.
+const HEREDOC = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"`]+))/;
+
+/** The heredocs a line opens, in order: [{ word, tabs }]; `<<` inside quotes and `<<<` open none. */
+function heredocsOf(line, state) {
+  const found = [];
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (state.quote === "'") {
+      if (c === "'") state.quote = null;
+      continue;
+    }
+    if (c === '\\') {
+      i++;
+      continue;
+    }
+    if (state.quote === '"') {
+      if (c === '"') state.quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      state.quote = c;
+      continue;
+    }
+    if (c !== '<' || line[i + 1] !== '<' || line[i - 1] === '<' || line[i + 2] === '<') continue;
+    const m = HEREDOC.exec(line.slice(i));
+    if (!m) continue;
+    found.push({ word: m[2] ?? m[3] ?? m[4], tabs: m[1] === '-' });
+    i += m[0].length - 1;
+  }
+  return found;
+}
+
+/** The command line without the body lines of its heredocs; the operator line and the lines after the delimiter stay. */
+export function withoutHeredocBodies(command) {
+  const lines = String(command).split('\n');
+  const kept = [];
+  const state = { quote: null };
+  let pending = [];
+  for (const line of lines) {
+    if (pending.length) {
+      const { word, tabs } = pending[0];
+      if ((tabs ? line.replace(/^\t+/, '') : line) === word) pending.shift();
+      continue;
+    }
+    kept.push(line);
+    pending = heredocsOf(line, state);
+  }
+  return kept.join('\n');
+}
+
 /** The parts of a command line, each as its normalised words; text inside quotes never splits a part. */
 export function partWords(command) {
   const quoted = [];
-  const masked = String(command)
+  const masked = withoutHeredocBodies(command)
     .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => {
       quoted.push(q);
       return `${QUOTE}${quoted.length - 1}${QUOTE}`;
@@ -85,7 +140,7 @@ export function testRunReason(input, parsed) {
     const oneFile = run.oneFile ? `\`${run.oneFile}\`` : "the project's one-file command";
     return [
       `sdd-kit test-run-guard: ${where}, and a ${SUBAGENT} subagent does not run it.`,
-      `A task group, and every fix, runs only its own test files with ${oneFile}, or only the failed tests; the full suite runs only when the developer asks for it, by the main agent (openspec/protocols/testing.md).`,
+      `A task group, and every fix, runs only its own test files, each with ${oneFile}; the full suite runs only when the developer asks for it, by the main agent (\`## Tests\` of .claude/agents/task-implementer.md).`,
     ].join('\n');
   }
   const long = run.minutes === null || run.minutes >= LONG_MINUTES;
