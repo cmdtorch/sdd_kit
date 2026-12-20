@@ -36,6 +36,7 @@ fixtures/         sample projects used by the tests; fixtures/upstream/ is a pri
 tests/            node:test suites
 docs/             guides, decisions, verified OpenSpec facts
 profiler/         the session profiler, a maintainers' tool; never installed into a project
+bench/            the bench: fixed features run headless against a kit version; a maintainers' tool, never installed
 ```
 
 Try a change in a scratch project:
@@ -122,6 +123,22 @@ node profiler/profile.mjs compare <base>/profile.json <new>/profile.json
 **Profile a feature before and after a release.** Run `report` on a change built with the released kit and on a
 similar change built with the new one, then `compare` the two `profile.json` files: a grown row shows where the new
 kit costs more time or tokens.
+
+## Running the bench
+
+`bench/bench.mjs` runs three fixed features on a small web project against one kit version, with no human: the
+answers come from a file per feature. It grades each feature with hidden acceptance tests and profiles it with
+`profiler/`. Use it to compare a release with the one before. It is a tool for the maintainers of this repository
+and never reaches a project. Each run calls a real model: it costs real tokens and takes about one to three hours.
+
+```bash
+node bench/bench.mjs run --kit v0.13.1            # the kit of a tag; without --kit the working tree
+node bench/bench.mjs run                          # the working tree
+node bench/bench.mjs compare bench/results/<base run> bench/results/<new run>
+```
+
+Requirements, every option, the features, the results, the limits and how to add a feature:
+[bench/README.md](bench/README.md).
 
 ## Upgrading the pinned OpenSpec version
 
