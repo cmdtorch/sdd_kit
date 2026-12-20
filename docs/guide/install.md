@@ -5,7 +5,7 @@
 | Tool | Why | Install |
 |---|---|---|
 | Node.js ≥ 22.12 | the kit's tooling and the OpenSpec CLI | your usual way (nvm, package manager) |
-| OpenSpec CLI **2.2.0** (pinned) | specs and changes | `npm i -g @fission-ai/openspec@2.2.0` |
+| OpenSpec CLI **2.4.1** (pinned) | specs and changes | `npm i -g @fission-ai/openspec@2.4.1` |
 | Claude Code | the agent; the kit's hooks run inside it | https://code.claude.com |
 | git | the kit finds test markers through git | — |
 
@@ -18,8 +18,8 @@ suite, lint and type checks).
 ## Installing into a repository (once, by the team lead)
 
 ```bash
-npx github:cmdtorch/sdd_kit#v0.13.1 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.13.1 install
+npx github:cmdtorch/sdd_kit#v0.14.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.14.0 install
 ```
 
 Always name a release tag (`#v0.5.0`): without one, npx installs whatever is on `main`. Releases and their notes:
@@ -130,7 +130,7 @@ How changes work in a meta-repository: [workflow](workflow.md#meta-repositories)
 
 The kit is committed with the repository; nothing is installed per developer except the prerequisites.
 
-1. `npm i -g @fission-ai/openspec@2.2.0` (and Node 22.12+, Claude Code).
+1. `npm i -g @fission-ai/openspec@2.4.1` (and Node 22.12+, Claude Code).
 2. Clone the repository.
 3. `node openspec/tooling/bin/doctor.mjs` — checks Node, the OpenSpec version, Claude Code, hooks, skills and edited
    kit files, and says how to fix each problem. In a meta-repository it also checks `openspec/clones`, warns about
@@ -151,6 +151,14 @@ npx github:cmdtorch/sdd_kit#v<version> status      # version, edited files, hook
 - Files that are not the kit's are never touched.
 - The `sdd-hub` entry of `.mcp.json` is added again if it was deleted; your own servers stay as they are.
 - Read the [changelog](../../CHANGELOG.md) before a MAJOR update.
+
+### Upgrading to kit 0.14.0 (OpenSpec 2.4.1)
+
+Kit 0.14.0 is pinned to OpenSpec 2.4.1. Until a developer installs it, doctor reports an error and session start
+warns.
+
+1. Every developer runs `npm i -g @fission-ai/openspec@2.4.1`.
+2. In the project: `npx github:cmdtorch/sdd_kit#v0.14.0 update`, review the diff and commit it.
 
 ### Upgrading to kit 0.12.0 (test-case schemas removed)
 

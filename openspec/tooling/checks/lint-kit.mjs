@@ -3,7 +3,9 @@
 // lint-kit — catches what OpenSpec 1.15.0 silently ignores (docs/openspec-facts.md S4, S6, C2, C7):
 //   - unknown or misspelled fields in openspec/schemas/*/schema.yaml, openspec/config.yaml and
 //     changes/*/.openspec.yaml (`x-*` extension keys of .openspec.yaml are allowed, facts C9)
-//     (config.yaml allows one kit key, `x-sdd-kit-subagent-model`: openspec/protocols/subagents.md)
+//     (config.yaml allows one kit key, `x-sdd-kit-subagent-model`: openspec/protocols/subagents.md; the keys of
+//     OpenSpec 2.4.1 are known: `lifecycle`, `presets`, `store` as an id or a map with `id` and `checkout`, a
+//     change's `preset`, facts C1, C8, C11; OpenSpec checks the content of `lifecycle` and `presets` itself)
 //   - schema `name` different from its directory, missing templates, broken `requires`, cycles
 //   - config `context` over 50 KB (OpenSpec drops it entirely), rules for unknown artifacts,
 //     malformed operations, a default schema that does not exist
@@ -23,8 +25,8 @@ OpenSpec ignores silently.`;
 export const SCHEMA_KEYS = ['name', 'version', 'description', 'artifacts', 'apply'];
 export const ARTIFACT_KEYS = ['id', 'generates', 'description', 'template', 'instruction', 'requires'];
 export const APPLY_KEYS = ['requires', 'tracks', 'instruction'];
-export const CONFIG_KEYS = ['schema', 'context', 'rules', 'operations', 'store', 'references', 'githubCopilot', 'skillsScope', 'x-sdd-kit-subagent-model'];
-export const CHANGE_KEYS = ['schema', 'created', 'goal', 'affected_areas', 'initiative', 'skip_specs', 'retire_capabilities'];
+export const CONFIG_KEYS = ['schema', 'context', 'rules', 'operations', 'store', 'references', 'githubCopilot', 'skillsScope', 'lifecycle', 'presets', 'x-sdd-kit-subagent-model'];
+export const CHANGE_KEYS = ['schema', 'created', 'goal', 'affected_areas', 'initiative', 'skip_specs', 'retire_capabilities', 'preset'];
 // OpenSpec's extension keys (dist/utils/change-metadata.js EXTENSION_KEY_PATTERN): lowercase `x-` + a name
 const EXTENSION_KEY = /^x-\S+$/;
 const BUILTIN_SCHEMAS = { 'spec-driven': ['proposal', 'specs', 'design', 'tasks'] };
@@ -40,6 +42,13 @@ function closest(word, candidates) {
   };
   const best = candidates.map((c) => [c, dist(word.toLowerCase(), c.toLowerCase())]).sort((x, y) => x[1] - y[1])[0];
   return best && best[1] <= 3 ? best[0] : null;
+}
+
+// `store: <id>` or, since OpenSpec 2.4.0, `store: {id, checkout}` (facts C1)
+function isStore(v) {
+  if (typeof v === 'string') return true;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  return typeof v.id === 'string' && Object.keys(v).every((k) => ['id', 'checkout'].includes(k)) && (v.checkout === undefined || typeof v.checkout === 'string');
 }
 
 function unknownKeys(f, file, obj, allowed, where, positions, prefix) {
@@ -187,7 +196,7 @@ export function lintKit({ root }) {
             }
           }
       }
-      if (c.store !== undefined && typeof c.store !== 'string') f.error(cfgFile, pos.store, 'store must be a single store id string');
+      if (c.store !== undefined && !isStore(c.store)) f.error(cfgFile, pos.store, 'store must be a store id string or a map with a string `id` and an optional string `checkout`');
     }
   }
 

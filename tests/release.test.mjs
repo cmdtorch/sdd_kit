@@ -75,13 +75,13 @@ describe('documentation site', () => {
 
   // @scenario docs-site/kit-sync :: Install page with the pinned OpenSpec version
   test('OpenSpec version check: the pinned version everywhere', () => {
-    const page = ['| OpenSpec CLI | 2.2.0 exactly |', '', 'npm i -g @fission-ai/openspec@2.2.0'].join('\n');
-    assert.deepEqual(checkOpenspecVersion(page, '2.2.0'), []);
+    const page = ['| OpenSpec CLI | 2.4.1 exactly |', '', 'npm i -g @fission-ai/openspec@2.4.1'].join('\n');
+    assert.deepEqual(checkOpenspecVersion(page, '2.4.1'), []);
   });
 
   // @scenario docs-site/kit-sync :: Install command with another OpenSpec version
   test('OpenSpec version check: another version in an install command', () => {
-    const problems = checkOpenspecVersion('npm i -g @fission-ai/openspec@2.1.0', '2.2.0');
+    const problems = checkOpenspecVersion('npm i -g @fission-ai/openspec@2.1.0', '2.4.1');
     assert.equal(problems.length, 1);
     assert.match(problems[0], new RegExp(INSTALL));
     assert.match(problems[0], /2\.1\.0/);
@@ -89,7 +89,7 @@ describe('documentation site', () => {
 
   // @scenario docs-site/kit-sync :: Requirements table with another OpenSpec version
   test('OpenSpec version check: another version in the requirements table', () => {
-    const problems = checkOpenspecVersion('| OpenSpec CLI | 2.1.0 exactly |', '2.2.0');
+    const problems = checkOpenspecVersion('| OpenSpec CLI | 2.1.0 exactly |', '2.4.1');
     assert.equal(problems.length, 1);
     assert.match(problems[0], new RegExp(INSTALL));
     assert.match(problems[0], /2\.1\.0/);
@@ -97,7 +97,7 @@ describe('documentation site', () => {
 
   // @scenario docs-site/kit-sync :: Install page without an OpenSpec version
   test('OpenSpec version check: a page without an OpenSpec version', () => {
-    const problems = checkOpenspecVersion('| Node.js | 22.12 or newer |\n\nnpm i -g something', '2.2.0');
+    const problems = checkOpenspecVersion('| Node.js | 22.12 or newer |\n\nnpm i -g something', '2.4.1');
     assert.equal(problems.length, 1);
     assert.match(problems[0], new RegExp(INSTALL));
     assert.match(problems[0], /names no OpenSpec version/);
@@ -299,7 +299,7 @@ describe('doctor', () => {
       const items = doctor(root);
       const by = (c) => items.find((i) => i.check === c);
       assert.equal(by('openspec').level, 'error');
-      assert.match(by('openspec').fix, /npm i -g @fission-ai\/openspec@2\.2\.0/);
+      assert.match(by('openspec').fix, /npm i -g @fission-ai\/openspec@2\.4\.1/);
       assert.equal(by('hooks').level, 'ok');
     } finally {
       if (saved === undefined) delete process.env.OPENSPEC_BIN;
@@ -307,7 +307,7 @@ describe('doctor', () => {
     }
     const cli = spawnSync('node', [join(root, 'openspec/tooling/bin/doctor.mjs')], { cwd: root, encoding: 'utf8', env: { ...process.env, OPENSPEC_BIN: bin } });
     assert.equal(cli.status, 1);
-    assert.match(cli.stdout, /✗ openspec: openspec 1\.15\.0 is installed, the kit needs 2\.2\.0/);
+    assert.match(cli.stdout, /✗ openspec: openspec 1\.15\.0 is installed, the kit needs 2\.4\.1/);
   });
 
   test('a repository without the kit', () => {

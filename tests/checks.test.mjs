@@ -136,6 +136,71 @@ describe('every planted defect is caught', () => {
   }
 });
 
+describe('lint-kit knows the settings of OpenSpec 2.4.1 (docs/openspec-facts.md C1, C8, C11)', () => {
+  // the examples of the 2.4.1 reference, docs-lab/reference/configuration/config-yaml.md
+  const LIFECYCLE = [
+    'lifecycle:',
+    '  actions:',
+    '    check-requirements:',
+    '      title: Check linked requirements before implementation',
+    '      instructions: |',
+    "        Read the change's planning artifacts.",
+    '  triggers:',
+    '    - on: change.apply.before',
+    '      action: check-requirements',
+    '      mode: suggest',
+    '',
+  ].join('\n');
+  const PRESETS = [
+    'presets:',
+    '  - path: ../../my-presets',
+    '    use:',
+    '      - team',
+    '',
+  ].join('\n');
+
+  // @scenario kit/openspec-cli :: A project with lifecycle actions and a preset
+  test('a lifecycle block, a presets list and a change preset give no finding', () => {
+    const root = project();
+    plant(root, 'openspec/config.yaml', 'schema: clarify\n', `schema: clarify\n${LIFECYCLE}${PRESETS}`);
+    plant(root, `${C}/.openspec.yaml`, 'schema: clarify\n', 'schema: clarify\npreset: team\n');
+    const r = run.lint(root);
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.ok, true);
+  });
+
+  // @scenario kit/openspec-cli :: A store with a dedicated checkout
+  test('a store map with id and checkout gives no finding', () => {
+    const root = project();
+    plant(root, 'openspec/config.yaml', 'schema: clarify\n', 'schema: clarify\nstore:\n  id: plans\n  checkout: dedicated\n');
+    const r = run.lint(root);
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.ok, true);
+  });
+
+  test('a store id string gives no finding; a store map with another key or without an id is an error', () => {
+    const asString = project();
+    plant(asString, 'openspec/config.yaml', 'schema: clarify\n', 'schema: clarify\nstore: plans\n');
+    assert.deepEqual(run.lint(asString).findings, []);
+    for (const store of ['store:\n  id: plans\n  remote: git@x:y.git\n', 'store:\n  checkout: dedicated\n', 'store:\n  - plans\n']) {
+      const root = project();
+      plant(root, 'openspec/config.yaml', 'schema: clarify\n', `schema: clarify\n${store}`);
+      const r = run.lint(root);
+      assert.equal(r.ok, false, store);
+      assert.deepEqual(errors(r).map((f) => f.message), ['store must be a store id string or a map with a string `id` and an optional string `checkout`'], store);
+    }
+  });
+
+  // @scenario kit/openspec-cli :: An unknown key is still reported
+  test('an unknown config key is still an error that names it', () => {
+    const root = project();
+    plant(root, 'openspec/config.yaml', 'schema: clarify\n', 'schema: clarify\nworkflow: fast\n');
+    const r = run.lint(root);
+    assert.equal(r.ok, false);
+    assert.deepEqual(errors(r).map((f) => f.message), ['unknown field "workflow" in config.yaml']);
+  });
+});
+
 describe('non-failing signals', () => {
   test('marker typo for a scenario of this change is reported as a warning', () => {
     const root = project();

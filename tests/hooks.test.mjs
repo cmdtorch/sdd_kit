@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mergeSettings, removeKitHooks, isKitHook } from '../kit/openspec/tooling/lib/settings-merge.mjs';
+import { PINNED_VERSION } from './helpers/openspec.mjs';
 import { bashTargets } from '../kit/openspec/tooling/hooks/answers-gate.mjs';
 import { gate as starter, starterMessage } from '../kit/openspec/tooling/hooks/schema-starter.mjs';
 import { cliSkipReason } from './helpers/openspec.mjs';
@@ -167,7 +168,7 @@ describe('session-start', () => {
     chmodSync(bin, 0o755);
     return bin;
   };
-  const start = (root, version = '2.2.0') => hook('session-start.mjs', root, { hook_event_name: 'SessionStart', source: 'startup' }, { OPENSPEC_BIN: fakeOpenspec(version) });
+  const start = (root, version = PINNED_VERSION) => hook('session-start.mjs', root, { hook_event_name: 'SessionStart', source: 'startup' }, { OPENSPEC_BIN: fakeOpenspec(version) });
 
   test('reports where each kit change stands', () => {
     const root = project();
@@ -201,10 +202,10 @@ describe('session-start', () => {
 
   test('warns about a CLI version mismatch and about skills drift', () => {
     const root = project();
-    writeFileSync(join(root, 'openspec/tooling/kit.json'), JSON.stringify({ kit: 'sdd-kit', openspecVersion: '2.2.0' }));
+    writeFileSync(join(root, 'openspec/tooling/kit.json'), JSON.stringify({ kit: 'sdd-kit', openspecVersion: '2.4.1' }));
     mkdirSync(join(root, '.claude/skills/openspec-propose'), { recursive: true });
     const ctx = JSON.parse(start(root, '1.15.0').stdout).hookSpecificOutput.additionalContext;
-    assert.match(ctx, /openspec CLI is 1\.15\.0, the kit is pinned to 2\.2\.0/);
+    assert.match(ctx, /openspec CLI is 1\.15\.0, the kit is pinned to 2\.4\.1/);
     assert.match(ctx, /openspec-propose is installed/);
     assert.match(ctx, /openspec-continue-change is missing/);
   });

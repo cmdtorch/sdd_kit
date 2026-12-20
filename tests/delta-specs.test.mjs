@@ -1,4 +1,4 @@
-// check-specs rules that mirror `openspec validate` 2.2.0 (checks/delta-specs): every scenario has a trigger step
+// check-specs rules that mirror `openspec validate` 2.4.1 (checks/delta-specs): every scenario has a trigger step
 // (WHEN/GIVEN) and an outcome step (THEN), and a MODIFIED requirement may not grow past 500 characters. Both are
 // errors on a change stamped 0.8.0 or later and warnings before.
 import { test, describe } from 'node:test';
@@ -253,5 +253,103 @@ describe('A MODIFIED requirement may not grow past 500 characters', () => {
     const delta = stepsDelta('Export runs', '- **WHEN** the user exports\n- **THEN** a file is created').replace('The system SHALL export the sales of a period.', text(520));
     const r = run(project({ stamp: '0.7.0', delta }));
     assert.equal(about(errors(r), LENGTH).length, 1, JSON.stringify(r.findings));
+  });
+});
+
+describe('Scenario names are unique within a capability', () => {
+  const pinned = (version) => [
+    `### Requirement: Pinned to ${version}`,
+    `The kit SHALL pin the tool to version ${version}.`,
+    '',
+    '#### Scenario: Install uses the pinned version',
+    '- **WHEN** the kit is installed',
+    `- **THEN** version ${version} is installed`,
+    '',
+    '#### Scenario: Update keeps the pinned version',
+    '- **WHEN** the kit is updated',
+    `- **THEN** version ${version} stays installed`,
+    '',
+  ].join('\n');
+  const mainWith = (...requirements) => ['# inventory/export', '', '## Purpose', '', 'Exporting the sales of a period to a file the accountant can open.', '', '## Requirements', '', ...requirements].join('\n');
+  const NAME_TAKEN = /^scenario name "/;
+
+  // @scenario checks/delta-specs :: Name used twice
+  test('Name used twice', () => {
+    const main = mainWith([
+      '### Requirement: Sales export',
+      'The system SHALL export the sales of a period.',
+      '',
+      '#### Scenario: Export starts',
+      '- **WHEN** the user exports',
+      '- **THEN** the export starts',
+      '',
+    ].join('\n'));
+    const delta = [
+      '# Spec Delta',
+      '',
+      '## ADDED Requirements',
+      '',
+      '### Requirement: Stock export',
+      'The system SHALL export the stock of a day.',
+      '',
+      '#### Scenario: Export starts',
+      '- **WHEN** the user exports the stock',
+      '- **THEN** the export starts',
+      '',
+    ].join('\n');
+    const r = run(project({ main, delta }));
+    assert.equal(r.ok, false);
+    const found = about(errors(r), NAME_TAKEN);
+    assert.equal(found.length, 1, JSON.stringify(r.findings));
+    assert.equal(found[0].message, 'scenario name "Export starts" is already used by requirement "Sales export" in the main spec');
+    assert.equal(found[0].line, 8);
+  });
+
+  // @scenario checks/delta-specs :: A renamed requirement keeps its scenario names
+  test('A renamed requirement keeps its scenario names', () => {
+    const delta = [
+      '# Spec Delta',
+      '',
+      '## RENAMED Requirements',
+      '',
+      '- FROM: `### Requirement: Pinned to 1.0`',
+      '- TO: `### Requirement: Pinned to 2.0`',
+      '',
+      '## MODIFIED Requirements',
+      '',
+      pinned('2.0'),
+    ].join('\n');
+    const r = run(project({ main: mainWith(pinned('1.0')), delta }));
+    assert.deepEqual(about(r.findings, NAME_TAKEN), []);
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.ok, true);
+  });
+
+  // @scenario checks/delta-specs :: A rename alone keeps the scenarios taken
+  test('A rename alone keeps the scenarios taken', () => {
+    const delta = [
+      '# Spec Delta',
+      '',
+      '## RENAMED Requirements',
+      '',
+      '- FROM: `### Requirement: Pinned to 1.0`',
+      '- TO: `### Requirement: Pinned to 2.0`',
+      '',
+      '## ADDED Requirements',
+      '',
+      '### Requirement: Pinned install check',
+      'The kit SHALL check the installed version after install.',
+      '',
+      '#### Scenario: Install uses the pinned version',
+      '- **WHEN** the kit is installed',
+      '- **THEN** the installed version is checked',
+      '',
+    ].join('\n');
+    const r = run(project({ main: mainWith(pinned('1.0')), delta }));
+    assert.equal(r.ok, false);
+    const found = about(errors(r), NAME_TAKEN);
+    assert.equal(found.length, 1, JSON.stringify(r.findings));
+    assert.equal(found[0].message, 'scenario name "Install uses the pinned version" is already used by requirement "Pinned to 1.0" in the main spec');
+    assert.equal(found[0].line, 13);
   });
 });

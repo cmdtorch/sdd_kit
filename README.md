@@ -47,7 +47,7 @@ flowchart LR
 | | |
 |---|---|
 | Node.js | ≥ 22.12 |
-| OpenSpec CLI | **2.2.0** exactly (`npm i -g @fission-ai/openspec@2.2.0`) |
+| OpenSpec CLI | **2.4.1** exactly (`npm i -g @fission-ai/openspec@2.4.1`) |
 | Claude Code | any current version |
 | git | the kit finds test markers through git |
 | OS | Linux, macOS, WSL (native Windows is not supported) |
@@ -59,9 +59,9 @@ No other dependencies: the kit is plain Node.js.
 **Team lead, once per repository:**
 
 ```bash
-npm i -g @fission-ai/openspec@2.2.0
-npx github:cmdtorch/sdd_kit#v0.13.1 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.13.1 install             # asks for the questions language, nothing else
+npm i -g @fission-ai/openspec@2.4.1
+npx github:cmdtorch/sdd_kit#v0.14.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.14.0 install             # asks for the questions language, nothing else
 git add -A && git commit -m "chore: install sdd-kit 0.6.1"
 ```
 
@@ -70,7 +70,7 @@ Make sure `CLAUDE.md` or the README of your project says how to run the tests an
 
 **Every developer** (the kit is already committed):
 
-1. Install Node 22.12+, Claude Code and `npm i -g @fission-ai/openspec@2.2.0`.
+1. Install Node 22.12+, Claude Code and `npm i -g @fission-ai/openspec@2.4.1`.
 2. Clone the repository and run `node openspec/tooling/bin/doctor.mjs`.
 3. Open Claude Code in the repository and accept the workspace trust dialog.
 

@@ -5,7 +5,7 @@
 // temporary HOME and XDG_CONFIG_HOME, so nothing outside the test folder is read or written.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, lstatSync, realpathSync, chmodSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, lstatSync, realpathSync, readlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +71,8 @@ function snapshot(dir) {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       if (e.name === '.git') continue;
       const p = join(d, e.name);
-      if (e.isSymbolicLink()) out[p.slice(dir.length + 1)] = `-> ${realpathSync(p)}`;
+      // a link whose target is gone (OpenSpec's temporary home removed) is recorded, not thrown on
+      if (e.isSymbolicLink()) out[p.slice(dir.length + 1)] = existsSync(p) ? `-> ${realpathSync(p)}` : `-> (missing) ${readlinkSync(p)}`;
       else if (e.isDirectory()) walk(p);
       else out[p.slice(dir.length + 1)] = readFileSync(p, 'utf8');
     }
@@ -129,11 +130,11 @@ describe('the installer refuses another OpenSpec version', () => {
 
 describe('the installer with the pinned OpenSpec CLI', { skip: cliSkipReason() }, () => {
   // @scenario kit/openspec-cli :: Install with the pinned OpenSpec goes on
-  test('install with OpenSpec 2.2.0 completes and pins 2.2.0 in kit.json', () => {
+  test('install with OpenSpec 2.4.1 completes and pins 2.4.1 in kit.json', () => {
     const root = gitProject();
     const r = sddKit(root, ['install', '--yes']);
     assert.equal(r.status, 0, output(r));
-    assert.equal(JSON.parse(read(root, 'openspec/tooling/kit.json')).openspecVersion, '2.2.0');
+    assert.equal(JSON.parse(read(root, 'openspec/tooling/kit.json')).openspecVersion, '2.4.1');
   });
 
   // @scenario kit/openspec-cli :: New project gets the kit profile skills in the project
@@ -178,8 +179,29 @@ describe('the installer with the pinned OpenSpec CLI', { skip: cliSkipReason() }
     for (const d of watched) assert.deepEqual(snapshot(join(home, d)), before[d], `~/${d} is unchanged`);
   });
 
+  // Claude Code sets CLAUDE_CONFIG_DIR; OpenSpec's skills library puts its Claude links there, not under HOME
+  // (docs/openspec-facts.md W18). The install passes `--scope project`, so OpenSpec 2.4.1 installs no global skills;
+  // a machine-wide install through the kit wrapper does, and before the fix its Claude links landed in
+  // $CLAUDE_CONFIG_DIR/skills/.
+  // @scenario kit/openspec-cli :: Nothing is written into the Claude config folder
+  test('install, then a global skill install through the kit wrapper, leave the skills folder of CLAUDE_CONFIG_DIR untouched', () => {
+    const claudeDir = mkdtempSync(join(tmpdir(), 'sdd-kit-claude-config-'));
+    mkdirSync(join(claudeDir, 'skills', 'my-skill'), { recursive: true });
+    writeFileSync(join(claudeDir, 'skills', 'my-skill', 'SKILL.md'), '# my skill\n');
+    const before = snapshot(join(claudeDir, 'skills'));
+    assert.deepEqual(Object.keys(before), ['my-skill/SKILL.md']);
+    const root = gitProject();
+    const env = { ...isolatedEnv(), CLAUDE_CONFIG_DIR: claudeDir };
+    const install = sddKit(root, ['install', '--yes'], env);
+    assert.equal(install.status, 0, output(install));
+    assert.deepEqual(snapshot(join(claudeDir, 'skills')), before, '$CLAUDE_CONFIG_DIR/skills is unchanged after install');
+    const r = spawnSync(process.execPath, [join(root, 'openspec/tooling/bin/openspec.mjs'), 'init', '--scope', 'global', '--tools', 'claude', '--no-animation'], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, output(r));
+    assert.deepEqual(snapshot(join(claudeDir, 'skills')), before, '$CLAUDE_CONFIG_DIR/skills is unchanged after the global init');
+  });
+
   // @scenario kit/openspec-cli :: Update of a project installed with OpenSpec 1.15.0 moves the skills
-  test('update with OpenSpec 2.2.0 turns the 1.15.0 skill folders into links and removes the generated command files', () => {
+  test('update with OpenSpec 2.4.1 turns the 1.15.0 skill folders into links and removes the generated command files', () => {
     const root = gitProject();
     // a project of the 0.7.0 era: the kit files, a config without skillsScope, and what OpenSpec 1.15.0 wrote
     const setup = sddKit(root, ['install', '--yes', '--skip-openspec']);
@@ -240,5 +262,21 @@ describe('the kit wrapper keeps the skills in the project', () => {
     assert.ok(!existsSync(home), 'the temporary HOME is removed afterwards');
     assert.equal(xdg, join(REPO, 'kit/openspec/tooling/xdg'));
     assert.ok(data.startsWith(home), 'XDG_DATA_HOME lies inside the temporary HOME');
+  });
+
+  test('OpenSpec gets none of the agent home variables its skills library reads (docs/openspec-facts.md W18)', () => {
+    const vars = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'AUTOHAND_HOME', 'GROK_HOME', 'HERMES_HOME', 'REASONIX_HOME', 'SARVAM_HOME', 'VIBE_HOME', 'FLATPAK_XDG_CONFIG_HOME'];
+    const dir = mkdtempSync(join(tmpdir(), 'sdd-kit-fake-openspec-'));
+    const log = join(dir, 'env.txt');
+    const bin = join(dir, 'openspec');
+    writeFileSync(bin, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${PINNED_VERSION}; exit 0; fi\n`
+      + `env > "${log}"\n`);
+    chmodSync(bin, 0o755);
+    const env = isolatedEnv({ bin });
+    for (const v of vars) env[v] = join(dir, v.toLowerCase());
+    const r = spawnSync(process.execPath, [join(REPO, 'kit/openspec/tooling/bin/openspec.mjs'), 'update'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, output(r));
+    const seen = read(dir, 'env.txt').split('\n').map((l) => l.split('=')[0]);
+    assert.deepEqual(vars.filter((v) => seen.includes(v)), []);
   });
 });
