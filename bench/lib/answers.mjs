@@ -7,9 +7,13 @@
 //                                      answer "<title>": <letters> (<source>)
 //                                    (`X <text>` for free text), the source being `file`, `recommendation` or
 //                                    `first option`
-//   chatReply(message, entries)      { reply, source, log } for the agent's last message and the `## Chat`
-//                                    entries; log is `reply: <reply> (<source>)`
-//   DEFAULT_CHAT_REPLY               the reply when no chat entry matches (source `recommendation`)
+//   chatReply(message, entries, fallback = DEFAULT_CHAT_REPLY)
+//                                    { reply, source, log } for the agent's last message and the `## Chat`
+//                                    entries; `fallback` is the reply when no entry matches (source
+//                                    `recommendation`); log is `reply: <reply> (<source>)`
+//   DEFAULT_CHAT_REPLY               the reply in planning when no chat entry matches
+//   withRecommendation(message)      the fallback after planning: the bench's own message with
+//                                    ` Where a choice is open, take your recommendation.` added
 //
 // A question is a `### ` heading (its title is the heading without a leading `Q<n>. `) up to the next `#`/`##`/`###`
 // heading; its options are the lines `- <letter>. <text>`, its recommendation the letters of a line
@@ -23,6 +27,8 @@
 // recommendation, the first option. A blank question without options and without a recommendation stays blank.
 
 export const DEFAULT_CHAT_REPLY = 'Use your recommendation and go on.';
+
+export const withRecommendation = (message) => `${message} Where a choice is open, take your recommendation.`;
 
 const MULTI = '(select all that apply)';
 
@@ -94,9 +100,9 @@ export function answerQuestions(text, entries = []) {
   return { text: lines.join(eol), log };
 }
 
-export function chatReply(message, entries = []) {
+export function chatReply(message, entries = [], fallback = DEFAULT_CHAT_REPLY) {
   const entry = entries.find((e) => holdsAll(message, e.words));
-  const reply = entry ? (entry.answer.text ?? entry.answer.words.join(', ')) : DEFAULT_CHAT_REPLY;
+  const reply = entry ? (entry.answer.text ?? entry.answer.words.join(', ')) : fallback;
   const source = entry ? 'file' : 'recommendation';
   return { reply, source, log: `reply: ${reply} (${source})` };
 }

@@ -10,8 +10,10 @@
 //   parseStream(text)                          { sessionId, cost, isError, result } of a stream-json output
 //
 // The stream-json output holds one JSON object per line; only `session_id`, `total_cost_usd`, `is_error` and the
-// `result` text of the `result` line are read, other lines are kept in `output` only. No timeout cuts a turn: the
-// bench checks its limits between turns. `output` is standard output and standard error as they came.
+// `result` text of the `result` line are read, other lines are kept in `output` only. `cost` is that
+// `total_cost_usd`: with `--resume`, the total of the whole session so far, not of the turn (lib/drive.mjs takes
+// the difference). No timeout cuts a turn: the bench checks its limits between turns. `output` is standard output
+// and standard error as they came.
 import { spawn } from 'node:child_process';
 
 export function agentArgs({ message, sessionId = null, model }) {
