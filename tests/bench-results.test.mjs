@@ -78,8 +78,9 @@ const TRIM_TURNS = [
     },
   },
   { session: 'a1', cost: 0.5, write: { [`${TRIM}tasks.md`]: '# Tasks\n\n- [x] 1.1 Trim\n', [`${TRIM}apply-report.md`]: '# Apply report\n' } },
-  { cost: 0.5 },
-  { cost: 0.5, rename: [[TRIM.slice(0, -1), 'openspec/changes/archive/2026-12-20-trim-titles']] },
+  // a resumed session reports its running total: 0.5 USD more per turn
+  { cost: 1 },
+  { cost: 1.5, rename: [[TRIM.slice(0, -1), 'openspec/changes/archive/2026-12-20-trim-titles']] },
 ];
 
 /** Runs `node bench/bench.mjs run <args>` with the stub agent playing `turns` and the session logs of writeLogs. */
