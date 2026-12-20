@@ -5,6 +5,24 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## 0.13.1 — 2026-12-20
+
+Fixes found by a review of 0.11–0.13. Not breaking.
+
+- **Removed default schema reset.** `sdd-kit install` and `update` replace a default schema `clarify-qa` or
+  `clarify-ai-qa` in `openspec/config.yaml` with `clarify`, with the warning `default schema "<old>" was removed from
+  the kit; it is replaced by "clarify" in openspec/config.yaml`. Before, an update from such a project left the
+  removed schema as the default, so `openspec new change` failed, and the warning said it was "not spec-driven".
+  Another non-kit default (a project's own schema) is kept as before; `--keep-default-schema` keeps any default.
+
+Upgrading from 0.13.0: run `npx github:cmdtorch/sdd_kit#v0.13.1 update`, review the diff and commit it.
+
+**Repository only (not shipped in the kit):** the maintainers' profiler ends the last span of the change in a session
+at the result of its last call that names the change, not at its start, so a subagent started by that call (and its
+model calls and test runs) counts. Session files with the same session id (one session found in two project
+folders) are read as one session: a record found in both counts once (by `uuid`, or by its JSON text without one),
+and the subagents of both copies are joined by subagent id.
+
 ## 0.13.0 — 2026-12-20
 
 A lighter test loop during apply. In the main client project tests, quality checks and the polling of background

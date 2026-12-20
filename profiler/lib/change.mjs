@@ -9,7 +9,8 @@
 //   touchesChange(events, name)       true when a tool call of the main session names the change
 //   namedChanges(call, name)          the set of changes one tool call names, read for the profiled change `name`
 //   changeSpans(events, name)         [{ start, end, endsAtCall }] the spans of a session in which the change is the
-//                                     current change (the rule below), sorted
+//                                     current change (the rule below), sorted; the last one ends at the result of
+//                                     its last call that names the change
 //   countedPart(events, name)         { start, end } from the start of the first to the end of the last span, or
 //                                     null
 //   inSpans(spans, t)                 true when a moment belongs to a span: from its start, up to its end without
@@ -34,8 +35,9 @@
 // The current change (spec "The current change"): the main-session tool calls are walked in time order; a call that
 // names exactly one change makes it current, a call that names none or several keeps the current one. A mention of
 // another change's archived folder names nothing; the profiled change's own archived folder names it. A span of the
-// change ends where another change becomes current; its last span in a session ends at its last call that names it.
-// Subagent calls never switch the change.
+// change ends where another change becomes current; its last span in a session ends when its last call that names it
+// ends: the latest result time among the calls that name it in that period, or a call's start when it has no result.
+// So a subagent that this call starts, and the work inside the call, count. Subagent calls never switch the change.
 
 import { runCommands } from './timeline.mjs';
 
@@ -118,7 +120,8 @@ export function namedChanges(call, name) {
 }
 
 /** The periods of the current change of a session: [{ name, start, end, lastNamed }], `end` the next switch or
- * Infinity, `lastNamed` the time of its last call that names it inside the period. */
+ * Infinity, `lastNamed` the latest end (result time, or start without a result) of its calls that name it inside
+ * the period. */
 function currentPeriods(events, name) {
   const calls = [...events.toolCalls].sort((a, b) => a.start - b.start);
   const periods = [];
@@ -127,12 +130,13 @@ function currentPeriods(events, name) {
     const names = namedChanges(call, name);
     if (names.size !== 1) continue;
     const [named] = names;
+    const callEnd = Math.max(call.start, call.end ?? call.start);
     if (current && current.name === named) {
-      current.lastNamed = call.start;
+      current.lastNamed = Math.max(current.lastNamed, callEnd);
       continue;
     }
     if (current) current.end = call.start;
-    current = { name: named, start: call.start, end: Infinity, lastNamed: call.start };
+    current = { name: named, start: call.start, end: Infinity, lastNamed: callEnd };
     periods.push(current);
   }
   return periods;
@@ -140,8 +144,9 @@ function currentPeriods(events, name) {
 
 /**
  * The spans of a session in which the change is the current change, sorted. A span ends at the switch to another
- * change (`endsAtCall: false`); the last span of the session, with no other change after it, ends at its last call
- * that names the change (`endsAtCall: true`).
+ * change (`endsAtCall: false`); the last span of the session, with no other change after it, ends when its last call
+ * that names the change ends: the latest result time of those calls, or a call's start without a result
+ * (`endsAtCall: true`).
  * @returns {Array<{ start: number, end: number, endsAtCall: boolean }>}
  */
 export function changeSpans(events, name) {

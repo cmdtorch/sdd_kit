@@ -530,7 +530,7 @@ The profiler SHALL print the Markdown report to the standard output. With `--out
 - **THEN** the JSON result holds `null` as the kit version
 
 ### Requirement: The current change
-Inside a session, a main-session tool call that names exactly one change SHALL make it the current change; a call that names none or several keeps the current change. A mention of another change's archived folder does not name it here; the profiled change's own archived folder does. A span of the change ends where another change becomes current; its last span in a session ends at its last call that names it.
+A main-session tool call that names exactly one change SHALL make it current; a call that names none or several keeps it. Another change's archived folder names nothing; the profiled change's own does. A span ends where another change becomes current; the last span of a session ends at the result of its last call that names the change, or at that call's start without a result.
 
 #### Scenario: Reading an archived change is not work on it
 - **GIVEN** a session whose tool calls name `add-export` at 10:00, read `openspec/changes/archive/2026-12-01-other/design.md` at 10:10 and name `add-export` at 10:40
@@ -544,7 +544,7 @@ Inside a session, a main-session tool call that names exactly one change SHALL m
 - **THEN** the session counts 40 min of elapsed time
 
 #### Scenario: Time after the last call is not counted
-- **GIVEN** a session whose tool calls name `add-export` at 10:00 and 10:30, and that goes on without naming a change until 12:00
+- **GIVEN** a session whose tool calls name `add-export` at 10:00 and 10:30, each with its result in the same second, and that goes on without naming a change until 12:00
 - **WHEN** the profiler runs for `add-export`
 - **THEN** the session counts 30 min of elapsed time
 
@@ -552,6 +552,12 @@ Inside a session, a main-session tool call that names exactly one change SHALL m
 - **GIVEN** a session whose main tool calls name `add-export` at 10:00 and 10:30, and whose subagent reads `openspec/changes/other/tasks.md` at 10:15
 - **WHEN** the profiler runs for `add-export`
 - **THEN** the session counts 30 min of elapsed time
+
+#### Scenario: A subagent started by the last call counts
+- **GIVEN** a session whose last tool call that names `add-export` starts the subagent `change-verifier` at 10:00:10 and gets its result at 10:30:00, and the subagent runs from 10:00:11 to 10:29:50 with 520 000 tokens
+- **WHEN** the profiler runs for `add-export`
+- **THEN** the session counts about 30 min of elapsed time
+- **AND** the report lists the `change-verifier` subagent with its tokens, and the total tokens include them
 
 ### Requirement: Background runs
 The profiler SHALL link a shell command started in the background to the task notification that carries its tool-use id. A background test or E2E run SHALL last from its call to that notification, in the kinds of time and in the run counts; without a linked notification it lasts from its call to its result.
@@ -691,3 +697,17 @@ When no covered session shows the change's `x-sdd-kit`, the profiler SHALL read 
 - **GIVEN** a covered session that reads the change's `.openspec.yaml` holding `x-sdd-kit: 0.11.0`, and the file on disk holding `x-sdd-kit: 0.12.0`
 - **WHEN** the profiler runs for `add-export`
 - **THEN** the JSON result holds the kit version `0.11.0`
+
+### Requirement: One session in two files
+The profiler SHALL read session files that carry the same session id (the file name without `.jsonl`), found in two or more project folders or named twice, as one session. A record that is in more than one of these files SHALL count once: records are the same when their `uuid` is the same, or, without a `uuid`, when their JSON text is the same. The subagents of the copies SHALL be joined by subagent id, each counted once.
+
+#### Scenario: The same session in two project folders
+- **GIVEN** a logs folder whose project folders `app/` and `app-2/` both hold the session file `s1.jsonl` of the change `add-export`, the second one a copy of the first with two more records
+- **WHEN** the profiler runs for `add-export`
+- **THEN** the report covers one session, `s1`
+- **AND** its elapsed time and tokens are those of the longer file alone, not their sum
+
+#### Scenario: Subagents of both copies count once
+- **GIVEN** the two copies of `s1` from "The same session in two project folders", each with the same subagent `v1` of 100 000 tokens
+- **WHEN** the profiler runs for `add-export`
+- **THEN** the report lists the subagent `v1` once, and the total tokens count its 100 000 tokens once

@@ -75,7 +75,8 @@ behaviour, it stops and suggests `clarify`. On changes stamped 0.6.0 or later it
 end of planning).
 
 The kit schemas `clarify-ai-qa` and `clarify-qa` (a stage of Gherkin test cases) were removed in 0.12.0; `sdd-kit
-update` stops while an open change still uses one (section 8).
+update` stops while an open change still uses one, and install and update replace a default schema that names one
+with `clarify` (section 8).
 
 **Planning rules of 0.6.0, on `clarify` and `lean`.** A change stamped 0.6.0 or later on `clarify` or `lean`
 (`usesNewPlanning` in `openspec/tooling/lib/project.mjs`, the one gate every hook and check asks; a pre-release
@@ -391,6 +392,12 @@ subagent fixes, on older ones the main agent, and the developer decides what rem
     keeping the user's comments, and adds the top-level line `skillsScope: project` after `schema:`, marked by
     a `# added by sdd-kit` comment. A `skillsScope: project` already there is kept as it is, another value is
     replaced with a warning; update keeps the line, and uninstall removes it only when it carries the mark.
+  - The default schema: `install` and `update` set `schema: clarify` in `openspec/config.yaml` when it is missing
+    or `spec-driven`. A default that names a removed schema (`clarify-ai-qa`, `clarify-qa`; 0.13.1) is replaced
+    with `clarify` too, with the warning `default schema "<old>" was removed from the kit; it is replaced by
+    "clarify" in openspec/config.yaml`, since `openspec new change` fails on a schema that does not exist. Any
+    other non-kit default (a project's own schema) is kept with a warning. `--keep-default-schema` keeps the
+    default as it is in every case.
   - `installer/lib/gitignore.mjs`: versions `openspec/`, the shared parts of `.claude/` and the OpenSpec skills.
     Git cannot re-include a file under an ignored folder, so a line that ignores `.claude/` as a whole
     (`.claude`, `/.claude/`, `.claude/*`, `.claude/**`) is commented out as `# sdd-kit disabled: <line>` and

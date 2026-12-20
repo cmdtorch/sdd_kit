@@ -30,7 +30,8 @@ function tool(log, at, name, input, { ms = 1000, text = 'ok', usage, isError = f
   const id = `t${toolN}`;
   return log.model(at, { tools: [{ id, name, input }], usage }).result(toMs(at) + ms, id, { text, isError });
 }
-const edit = (log, at, path) => tool(log, at, 'Edit', { file_path: `${ROOT}/${path}`, old_string: 'a', new_string: 'b' });
+// an edit gets its result in the same second, so a span that ends at an edit naming the change ends at its time
+const edit = (log, at, path) => tool(log, at, 'Edit', { file_path: `${ROOT}/${path}`, old_string: 'a', new_string: 'b' }, { ms: 0 });
 const bash = (log, at, command, opts) => tool(log, at, 'Bash', { command }, opts);
 
 /** A session that works on `change` from 10:00 to 11:00 (human at 09:59, edits at 10:00 and 11:00). */
@@ -377,6 +378,92 @@ test('two changes that share a session never count the same moment', () => {
   assert.deepEqual(imp.sessions[0].otherChanges.map((o) => o.name), ['add-export']);
 });
 
+// --- One session in two files ---------------------------------------------------------------------------------
+
+/**
+ * The session `s1` of add-export written twice into one logs folder: `app/s1.jsonl` (10:00 to 11:00, with a record
+ * without uuid) and `app-2/s1.jsonl`, the same records plus two more (an edit naming the change at 11:10 and its
+ * result). With `subagent`, both copies hold the subagent `v1` of 100 000 tokens, started at 10:20.
+ * @returns {{ logs: string, first: string, second: string }} the logs folder and the two session files
+ */
+function twoCopies({ subagent = false } = {}) {
+  const logs = tmp();
+  const log = changeSession('s1', 'add-export', { project: 'app' });
+  log.record({ type: 'last-prompt', lastPrompt: 'please add the export', sessionId: 's1' }); // no uuid
+  if (subagent) {
+    tool(log, '10:20', 'Agent', { subagent_type: 'task-implementer', description: 'Group 1', prompt: 'x' }, { ms: 5 * MIN });
+    log
+      .subagent({ id: 'v1', type: 'task-implementer', description: 'Group 1', toolUseId: `t${toolN}` })
+      .human('10:20:01', 'task')
+      .model('10:21', { id: 'sv1', usage: { input: 0, cacheRead: 90_000, output: 10_000 } });
+  }
+  const first = log.write(logs);
+  edit(log, '11:10', 'openspec/changes/add-export/tasks.md');
+  log.project = 'app-2';
+  const second = log.write(logs);
+  return { logs, first, second };
+}
+
+/** The lines of a session file. */
+const lineCount = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean).length;
+
+// @scenario profiler/session-report :: The same session in two project folders
+test('a session file found in two project folders is read as one session', () => {
+  const { logs, first, second } = twoCopies();
+  assert.equal(lineCount(first), 9);
+  assert.equal(lineCount(second), 11);
+
+  // the longer file alone: 10:00 to 11:10; five main model calls (2 input, 10 output each, 50 more at 11:00:10)
+  const alone = tmp();
+  mkdirSync(join(alone, 'app-2'));
+  cpSync(second, join(alone, 'app-2', 's1.jsonl'));
+  const single = reportJson(alone);
+  assert.equal(single.elapsedMs, 70 * MIN);
+  assert.deepEqual(single.tokens.total, { input: 10, cacheRead: 0, cacheWrite: 0, output: 90 });
+
+  const out = tmp();
+  const r = profile(['report', '--change', 'add-export', '--logs', logs, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const json = readJson(out);
+  assert.deepEqual(json.sessions.map((s) => s.id), ['s1']);
+  assert.match(r.stdout, /^- Sessions: 1$/m);
+  assert.equal(json.sessions[0].elapsedMs, 70 * MIN);
+  assert.equal(json.elapsedMs, 70 * MIN);
+  assert.deepEqual(json.sessions[0].tokens, { input: 10, cacheRead: 0, cacheWrite: 0, output: 90 });
+  assert.deepEqual(json.tokens.total, { input: 10, cacheRead: 0, cacheWrite: 0, output: 90 });
+  // every record once, the one without uuid included: the 11 lines of the longer file, not 20
+  assert.deepEqual(json.unrecognised, { count: 0, total: 11, share: 0 });
+
+  // the same two files named on the command line are one session too
+  const named = tmp();
+  const n = profile(['report', '--change', 'add-export', '--out', named, first, second]);
+  assert.equal(n.status, 0, n.stderr);
+  const namedJson = readJson(named);
+  assert.deepEqual(namedJson.sessions.map((s) => s.id), ['s1']);
+  assert.equal(namedJson.elapsedMs, 70 * MIN);
+  assert.deepEqual(namedJson.tokens.total, { input: 10, cacheRead: 0, cacheWrite: 0, output: 90 });
+  assert.deepEqual(namedJson.unrecognised, { count: 0, total: 11, share: 0 });
+});
+
+// @scenario profiler/session-report :: Subagents of both copies count once
+test('the same subagent in both copies of a session is listed and counted once', () => {
+  const { logs } = twoCopies({ subagent: true });
+  // each copy holds the subagent v1
+  for (const project of ['app', 'app-2']) {
+    const file = join(logs, project, 's1', 'subagents', 'agent-v1.jsonl');
+    assert.ok(existsSync(file), `${file} is missing`);
+  }
+  const json = reportJson(logs);
+  assert.deepEqual(json.sessions.map((s) => s.id), ['s1']);
+  assert.equal(json.sessions[0].subagents, 1);
+  assert.deepEqual(
+    json.subagents.map((s) => ({ id: s.id, type: s.type, tokens: s.tokens })),
+    [{ id: 'v1', type: 'task-implementer', tokens: { input: 0, cacheRead: 90_000, cacheWrite: 0, output: 10_000 } }],
+  );
+  // the main calls (12 input, 100 output with the Agent call) and the subagent's 100 000 tokens once
+  assert.deepEqual(json.tokens.total, { input: 12, cacheRead: 90_000, cacheWrite: 0, output: 10_100 });
+});
+
 // --- Test time by stage --------------------------------------------------------------------------------------
 
 /**
@@ -396,7 +483,7 @@ function stageLogs() {
   const agent = log.subagent({ id: 'a-stage', type: 'task-implementer', description: 'Group 1', toolUseId: `t${toolN}` });
   agent.human('10:30:01', 'task');
   bash(agent, '10:35', 'node --test tests/a.test.mjs', { ms: 6 * MIN });
-  tool(log, '12:00', 'Edit', { file_path: `${ROOT}/openspec/changes/add-export/tasks.md`, old_string: '- [ ] 1.1', new_string: '- [x] 1.1' });
+  tool(log, '12:00', 'Edit', { file_path: `${ROOT}/openspec/changes/add-export/tasks.md`, old_string: '- [ ] 1.1', new_string: '- [x] 1.1' }, { ms: 0 });
   log.write(logs);
   return logs;
 }
