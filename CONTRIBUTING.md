@@ -19,7 +19,7 @@ bigger change, and open an issue first for anything that changes the workflow.
 
 ```bash
 git clone https://github.com/cmdtorch/sdd_kit.git && cd sdd_kit
-npm i -g @fission-ai/openspec@2.2.0      # the pinned version: some tests run the real CLI
+npm i -g @fission-ai/openspec@2.4.1      # the pinned version: some tests run the real CLI
 npm test
 ```
 

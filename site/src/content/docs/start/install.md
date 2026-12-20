@@ -8,7 +8,7 @@ description: Install sdd-kit into a repository and onboard a developer.
 | | |
 |---|---|
 | Node.js | 22.12 or newer |
-| OpenSpec CLI | 2.2.0 exactly |
+| OpenSpec CLI | 2.4.1 exactly |
 | Claude Code | any current version |
 | git | the kit finds test markers through git |
 | OS | Linux, macOS or WSL |
@@ -18,9 +18,9 @@ description: Install sdd-kit into a repository and onboard a developer.
 The team lead installs the kit and commits it:
 
 ```bash
-npm i -g @fission-ai/openspec@2.2.0
-npx github:cmdtorch/sdd_kit#v0.13.1 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.13.1 install             # asks for the questions language
+npm i -g @fission-ai/openspec@2.4.1
+npx github:cmdtorch/sdd_kit#v0.14.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.14.0 install             # asks for the questions language
 git add -A && git commit -m "chore: install sdd-kit"
 ```
 
@@ -31,7 +31,7 @@ uses those commands.
 
 The kit is already committed, so there is nothing to install into the repository.
 
-1. Install Node 22.12 or newer, Claude Code and `npm i -g @fission-ai/openspec@2.2.0`.
+1. Install Node 22.12 or newer, Claude Code and `npm i -g @fission-ai/openspec@2.4.1`.
 2. Clone the repository and run `node openspec/tooling/bin/doctor.mjs`. It says what to fix.
 3. Open Claude Code in the repository and accept the workspace trust dialog.
 
@@ -60,7 +60,7 @@ stops, also with `--yes`. For each change it names:
 Then run the update again:
 
 ```bash
-npx github:cmdtorch/sdd_kit#v0.13.1 update
+npx github:cmdtorch/sdd_kit#v0.14.0 update
 ```
 
 Archived changes and tests with `@case` lines stay as they are; the kit no longer reads them.

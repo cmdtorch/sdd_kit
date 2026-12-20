@@ -278,17 +278,24 @@ export function usesTestCommands(root, name) {
 
 /**
  * First kit version whose `check-specs` blocks on the scenario-step and MODIFIED-length rules of `openspec validate`
- * 2.2.0 (a scenario without a WHEN/GIVEN or a THEN step; a MODIFIED requirement over 500 characters that grew).
+ * 2.2.0 and later, 2.4.1 included (a scenario without a WHEN/GIVEN or a THEN step; a MODIFIED requirement over 500
+ * characters that grew).
  * Earlier and unstamped changes get the same findings as warnings, so a change in flight does not start failing.
  */
 export const SPEC_STEPS_VERSION = '0.8.0';
+
+/** Variables OpenSpec's bundled `skills` library reads to find an agent's home folder (facts W18). */
+export const AGENT_HOME_VARS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'AUTOHAND_HOME', 'GROK_HOME', 'HERMES_HOME', 'REASONIX_HOME', 'SARVAM_HOME', 'VIBE_HOME', 'FLATPAK_XDG_CONFIG_HOME'];
 
 /**
  * Environment of one OpenSpec process the kit starts (the installer, `bin/openspec.mjs`, the skill drift check).
  * OpenSpec 2.x `update` refreshes the skills it finds in `~/.agents/skills/` and writes
  * `~/.local/share/openspec/projects.json`, whatever the scope, so the process gets an empty temporary home:
  * HOME (and USERPROFILE) point at a new folder, the XDG data, state and cache folders and LOCALAPPDATA lie inside
- * it, CODEX_HOME is dropped, and XDG_CONFIG_HOME is the kit profile `xdgConfigHome`. Telemetry is off.
+ * it, and XDG_CONFIG_HOME is the kit profile `xdgConfigHome`. Telemetry is off. The agent home variables that
+ * OpenSpec's skills library reads (`AGENT_HOME_VARS`: CLAUDE_CONFIG_DIR, CODEX_HOME and the others of
+ * docs/openspec-facts.md W18) are dropped: a global skill install would otherwise put its links into the
+ * developer's own agent folders, whatever HOME is.
  * Returns `{ env, home, cleanup }`; call `cleanup()` when the process has ended (it removes the folder).
  */
 export function openspecEnv(xdgConfigHome, base = process.env) {
@@ -305,7 +312,7 @@ export function openspecEnv(xdgConfigHome, base = process.env) {
     OPENSPEC_TELEMETRY: '0',
     DO_NOT_TRACK: '1',
   };
-  delete env.CODEX_HOME;
+  for (const v of AGENT_HOME_VARS) delete env[v];
   return { env, home, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
 

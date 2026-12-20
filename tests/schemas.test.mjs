@@ -14,7 +14,7 @@ import { parseYaml } from '../kit/openspec/tooling/lib/yaml.mjs';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const KIT_OPENSPEC = join(REPO, 'kit', 'openspec');
 const SCHEMAS = join(KIT_OPENSPEC, 'schemas');
-const UPSTREAM = join(REPO, 'fixtures', 'upstream', 'spec-driven-2.2.0');
+const UPSTREAM = join(REPO, 'fixtures', 'upstream', 'spec-driven-2.4.1');
 
 const EXPECTED_GRAPH = {
   clarify: {

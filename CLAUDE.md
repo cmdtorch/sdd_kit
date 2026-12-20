@@ -22,7 +22,7 @@ to be installed into startup projects (2–3 developers each).
 
 ## Commands
 
-- Full suite: `npm test` (needs the pinned OpenSpec CLI, `npm i -g @fission-ai/openspec@2.2.0`;
+- Full suite: `npm test` (needs the pinned OpenSpec CLI, `npm i -g @fission-ai/openspec@2.4.1`;
   some tests run it for real).
 - One file: `node --import ./tests/helpers/isolate-tmp.mjs --test tests/<name>.test.mjs`.
 - No linter or type checker is configured; the suite is the quality gate.

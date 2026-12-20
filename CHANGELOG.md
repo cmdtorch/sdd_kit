@@ -5,6 +5,36 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
+## 0.14.0 — 2026-12-20
+
+OpenSpec 2.4.1: the kit runs on the latest OpenSpec. Its built-in `spec-driven` schema and its validator rules are
+the same as in 2.2.0, so the kit schemas and `check-specs` are unchanged. The new OpenSpec features (lifecycle
+actions, presets, dedicated store checkouts) are not adopted by the kit yet: a project may use them, and the kit
+neither blocks nor relies on them.
+
+- **Breaking: OpenSpec CLI pinned to 2.4.1** (was 2.2.0). Until a developer installs it, doctor reports an error and
+  session start a warning.
+- **Renamed requirements in `check-specs`.** A main-spec requirement renamed under `## RENAMED Requirements` no
+  longer counts its scenario names as taken, like a modified or removed one. Before, a delta that renamed a
+  requirement and kept its scenarios got one false "scenario name is already used" error per scenario, and the
+  archive gate blocked the change.
+- **Nothing written into the Claude config folder.** The OpenSpec processes the kit starts no longer get
+  `CLAUDE_CONFIG_DIR` or the other agent home variables OpenSpec's skills library reads (`CODEX_HOME` was already
+  dropped). Before, with `CLAUDE_CONFIG_DIR` set, as Claude Code sets it, a global skill install through the kit
+  (for example `openspec.mjs init --scope global`) left links in `<CLAUDE_CONFIG_DIR>/skills/` to a temporary
+  folder that was then removed; this also happened with OpenSpec 2.2.0. Stale `openspec*` links there can be
+  deleted by hand.
+- **`lint-kit` accepts the settings of OpenSpec 2.4.1**: `lifecycle` and `presets` in `openspec/config.yaml`,
+  `store` as a map with `id` and `checkout`, and `preset` in a change's `.openspec.yaml`. Before, a project that
+  used them failed the kit's lint. Unknown keys are still reported.
+- **`skillsScope: project` after a fresh install.** OpenSpec 2.4.1 `init --scope project` writes the line itself,
+  so the installer finds it there and adds no `# added by sdd-kit` mark, and `uninstall` keeps the line.
+
+Upgrading from 0.13.1:
+
+1. Every developer: `npm i -g @fission-ai/openspec@2.4.1`.
+2. Team lead, in each project: `npx github:cmdtorch/sdd_kit#v0.14.0 update`, review the diff and commit it.
+
 ## 0.13.1 — 2026-12-20
 
 Fixes found by a review of 0.11–0.13. Not breaking.

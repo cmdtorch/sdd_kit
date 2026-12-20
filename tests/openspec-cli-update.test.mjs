@@ -96,14 +96,22 @@ describe('the update names the active changes', { skip: cliSkipReason() }, () =>
   });
 
   // @scenario kit/openspec-cli :: A later update does not repeat the message
-  test('update of a project already pinned to OpenSpec 2.2.0 does not name its active change', () => {
+  test('update of a kit 0.8.0 project pinned to OpenSpec 2.2.0 does not name its active change', () => {
     const root = gitProject();
     sddKit(root, ['install', '--yes']);
-    assert.equal(JSON.parse(read(root, KIT_JSON)).openspecVersion, PINNED_VERSION);
+    // kit 0.8.0 pinned to OpenSpec 2.2.0, recorded in the manifest as the kit wrote it, so the update replaces it
+    const old = JSON.stringify({ kit: 'sdd-kit', kitVersion: '0.8.0', openspecVersion: '2.2.0' }, null, 2) + '\n';
+    writeFileSync(join(root, KIT_JSON), old);
+    const manifest = JSON.parse(read(root, MANIFEST));
+    manifest.files[KIT_JSON] = sha256(old);
+    writeFileSync(join(root, MANIFEST), JSON.stringify(manifest, null, 2) + '\n');
     addChange(root, 'add-export', 'clarify');
-    const out = sddKit(root, ['update', '--yes']);
+    const r = spawnSync(process.execPath, [INSTALLER, 'update', '--yes'], { cwd: root, env: isolatedEnv(), encoding: 'utf8' });
+    const out = `${r.stdout}\n${r.stderr}`;
+    assert.equal(r.status, 0, out);
     assert.ok(!out.includes('add-export'), out);
     assert.ok(!out.includes('/openspec-continue-change'), out);
+    assert.equal(JSON.parse(read(root, KIT_JSON)).openspecVersion, PINNED_VERSION, 'the update moved the pin');
   });
 
   // @scenario kit/openspec-cli :: No `/opsx:` in the installer output

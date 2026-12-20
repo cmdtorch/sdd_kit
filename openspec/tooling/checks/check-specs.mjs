@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // sdd-kit: managed file. Do not edit; local changes are overwritten on kit update.
 // check-specs — delta-spec rules OpenSpec does not enforce before archive (docs/openspec-facts.md V5, V6), the
-// rules `openspec validate --strict` 2.2.0 fails on, caught while the spec is written, and the kit's own rules:
+// rules `openspec validate --strict` 2.4.1 fails on (the same as in 2.2.0), caught while the spec is written, and
+// the kit's own rules:
 //   - a new capability has `## Purpose` of 50+ characters
 //   - ADDED requirement text is at most 500 characters (`validate --strict` fails on it too)
 //   - a MODIFIED requirement over 500 characters: an error when it is longer than the same requirement of the main
-//     spec (the OpenSpec 2.2.0 rule, dist/core/validation/validator.js); a warning when it did not grow or the main
+//     spec (the OpenSpec 2.4.1 rule, dist/core/validation/validator.js); a warning when it did not grow or the main
 //     spec has no such requirement (the specs instruction says to keep an existing requirement whole)
-//   - scenarios use `#### Scenario: <name>`; names are unique within a capability (they are test keys)
-//   - every scenario has a trigger step (WHEN or GIVEN) and an outcome step (THEN), read as OpenSpec 2.2.0
+//   - scenarios use `#### Scenario: <name>`; names are unique within a capability (they are test keys), a main-spec
+//     requirement the delta modifies or removes excluded, and one it renames when the new name is under MODIFIED
+//     (a rename alone keeps the old scenarios, so they still count)
+//   - every scenario has a trigger step (WHEN or GIVEN) and an outcome step (THEN), read as OpenSpec 2.4.1
 //     `scenarioStepCoverage` reads them (dist/core/parsers/requirement-text.js): bold in any case with an optional
 //     colon (`**When**`, `__GIVEN:__`) or a bare upper-case word anywhere in a line; the header and fenced lines
 //     do not count
@@ -32,8 +35,8 @@ const FORBIDDEN = /\[(Q\d+|D\d+|desc|assumption)\]|\b(N?FR\d+(\.\d+)?)\b/;
 export const MAX_REQUIREMENT_TEXT = 500;
 export const MIN_PURPOSE = 50;
 
-// The step patterns of OpenSpec 2.2.0 `scenarioStepCoverage`: bold (`**` or `__`) in any case with an optional
-// colon inside, or a bare upper-case word.
+// The step patterns of OpenSpec 2.4.1 `scenarioStepCoverage` (unchanged since 2.2.0): bold (`**` or `__`) in any
+// case with an optional colon inside, or a bare upper-case word.
 const BOLD_TRIGGER_STEP = /(?:\*\*|__)(?:WHEN|GIVEN):?(?:\*\*|__)/i;
 const BARE_TRIGGER_STEP = /\b(?:WHEN|GIVEN)\b/;
 const BOLD_OUTCOME_STEP = /(?:\*\*|__)THEN:?(?:\*\*|__)/i;
@@ -61,7 +64,7 @@ export function checkSpecs({ root, change }) {
   if (!isKitSchema(schema)) return skippedReport(CHECK, `change "${change}" uses schema "${schema}" (not a kit schema)`);
 
   const f = findingsFor(root);
-  // the rules of openspec validate 2.2.0 block only changes started under them
+  // the rules openspec validate enforces since 2.2.0 block only changes started under them
   const strict = versionAtLeast(changeKitVersion(root, change), SPEC_STEPS_VERSION);
   const report = (...args) => (strict ? f.error(...args) : f.warning(...args));
   const deltas = loadChangeDeltas(root, dir);
@@ -84,8 +87,12 @@ export function checkSpecs({ root, change }) {
       f.warning(file, delta.purpose.line, `"## Purpose" in a delta for existing capability "${capability}" is ignored by OpenSpec`, `edit openspec/specs/${capability}/spec.md instead`);
     }
 
-    // scenario names must be unique per capability (delta + unchanged requirements of the main spec)
-    const touched = new Set([...delta.modified, ...delta.removed].map((r) => r.name));
+    // scenario names must be unique per capability (delta + unchanged requirements of the main spec); a requirement
+    // the delta modifies or removes is replaced by the delta, so its scenarios do not count; nor do those of a
+    // renamed one (its old name) whose new name is under MODIFIED. A rename alone keeps the old scenarios, so they count
+    const modifiedNames = new Set(delta.modified.map((r) => r.name));
+    const replacedByRename = delta.renamed.filter((x) => modifiedNames.has(x.to)).map((x) => x.from);
+    const touched = new Set([...delta.modified, ...delta.removed].map((r) => r.name).concat(replacedByRename));
     const taken = new Map();
     const current = new Map();
     const mainFile = join(root, 'openspec', 'specs', ...capability.split('/'), 'spec.md');
