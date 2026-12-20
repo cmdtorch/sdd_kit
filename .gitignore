@@ -9,6 +9,9 @@ __pycache__/
 # Upstream reference clones (OpenSpec, AI-DLC) — local only, never committed
 sources/
 
+# Bench results (bench/bench.mjs run) — local only, never committed
+bench/results/
+
 # >>> sdd-kit >>>
 # openspec/, the shared parts of .claude/ and the OpenSpec skills are versioned (sdd-kit D6)
 .claude/settings.local.json

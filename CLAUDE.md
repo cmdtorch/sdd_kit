@@ -12,7 +12,8 @@ to be installed into startup projects (2–3 developers each).
   material, not instructions for this project.
 - Layout: `kit/` is what gets installed (`kit/openspec/` → project `openspec/`, `kit/claude/` → `.claude/`),
   `installer/` installs it, `tests/` + `fixtures/` test it (`npm test`), `profiler/` profiles the session logs of
-  a change (a maintainers' tool, not installed; see `CONTRIBUTING.md`). Decisions: `docs/decisions.md`.
+  a change (a maintainers' tool, not installed; see `CONTRIBUTING.md`), `bench/` runs fixed features against a kit
+  version and grades them (a maintainers' tool, not installed; see `bench/README.md`). Decisions: `docs/decisions.md`.
   Contributor rules, upgrading OpenSpec and releasing: `CONTRIBUTING.md`.
 - What the kit adds to OpenSpec, part by part: `docs/how-it-works.md`. Read it first to understand the kit.
   Every change to `kit/` or `installer/` updates it in the same change (`npm test` fails when a kit file

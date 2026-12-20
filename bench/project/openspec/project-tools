@@ -1,0 +1,3 @@
+node — unit and API tests, the application
+npm — install, full suite
+npx — E2E tests (npx playwright)
