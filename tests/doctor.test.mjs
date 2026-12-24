@@ -13,6 +13,9 @@ import { cliSkipReason } from './helpers/openspec.mjs';
 import { doctor, formatDoctor } from '../kit/openspec/tooling/bin/doctor.mjs';
 import { startFakeHub, refusedUrl, runProcess } from './helpers/fake-hub.mjs';
 
+// The developer's own Hub settings never reach a test: neither doctor in this process nor one started by it.
+for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
+
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALLER = join(REPO, 'installer', 'sdd-kit.mjs');
 
@@ -91,11 +94,8 @@ describe('leftover /opsx command files', { skip: cliSkipReason() }, () => {
 describe('the Hub lines', () => {
   const root = sddKit(['install', '--yes', '--skip-openspec']);
   const item = (items, check) => items.find((i) => i.check === check);
-  const noHub = () => {
-    const env = isolatedEnv();
-    for (const k of ['SDD_HUB_URL', 'SDD_HUB_TOKEN', 'SDD_HUB_TIME_SCALE']) delete env[k];
-    return env;
-  };
+  // the SDD_HUB_* variables are gone from process.env (above)
+  const noHub = isolatedEnv;
   /** doctor.mjs --json in the project, run asynchronously so an in-process fake Hub keeps answering. */
   async function doctorJson(env) {
     const r = await runProcess(process.execPath, [join(root, 'openspec/tooling/bin/doctor.mjs'), '--json'], { cwd: root, env });
@@ -107,6 +107,49 @@ describe('the Hub lines', () => {
     assert.equal(item(items, '.mcp.json').level, 'ok', JSON.stringify(item(items, '.mcp.json')));
     assert.equal(item(items, 'hub').level, 'ok');
     assert.match(item(items, 'hub').message, /off/);
+  });
+
+  // @scenario hub/translation :: Doctor with an unknown language
+  test('an unknown client language is a warning while the Hub is off', async () => {
+    const items = await doctorJson({ ...noHub(), SDD_HUB_CLIENT_LANGUAGE: 'de' });
+    const warning = item(items, 'hub language');
+    assert.ok(warning, 'no hub language line');
+    assert.equal(warning.level, 'warning');
+    assert.equal(
+      warning.message,
+      'SDD_HUB_CLIENT_LANGUAGE has the unknown value "de" (allowed: az, ru, en); questions go to the Hub without translations',
+    );
+    assert.match(warning.fix, /set SDD_HUB_CLIENT_LANGUAGE to az, ru or en/);
+    assert.equal(item(items, 'hub').level, 'ok');
+    assert.match(item(items, 'hub').message, /^off/);
+  });
+
+  // @scenario hub/translation :: Doctor with an unknown language
+  test('an unknown client language is a warning with the Hub on too, and never shows the token', async () => {
+    const hub = await startFakeHub();
+    try {
+      hub.on('GET', '/api/v1/answers/pending', { json: { changes: [] } });
+      const token = 'tok-doctor-5ecret';
+      const on = await doctorJson({ ...noHub(), SDD_HUB_URL: hub.url, SDD_HUB_TOKEN: token, SDD_HUB_CLIENT_LANGUAGE: 'de' });
+      assert.equal(item(on, 'hub').level, 'ok', JSON.stringify(item(on, 'hub')));
+      assert.equal(item(on, 'hub language')?.level, 'warning');
+      assert.match(item(on, 'hub language').message, /"de"/);
+      // the token pasted into the wrong variable, with the address missing (the module is off)
+      const off = await doctorJson({ ...noHub(), SDD_HUB_TOKEN: token, SDD_HUB_CLIENT_LANGUAGE: token });
+      assert.equal(item(off, 'hub language')?.level, 'warning');
+      assert.match(item(off, 'hub language').message, /"\*\*\*"/);
+      assert.ok(!JSON.stringify(off).includes(token), 'doctor shows the token');
+    } finally {
+      await hub.close();
+    }
+  });
+
+  test('a known, empty or unexpanded client language gives no warning', async () => {
+    for (const value of ['AZ', '', '${SDD_HUB_CLIENT_LANGUAGE:-}']) {
+      const items = await doctorJson({ ...noHub(), SDD_HUB_CLIENT_LANGUAGE: value });
+      assert.equal(item(items, 'hub language'), undefined, value);
+      assert.match(item(items, 'hub').message, /^off/);
+    }
   });
 
   // @scenario hub/tools :: Doctor without the entry

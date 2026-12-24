@@ -11,11 +11,17 @@
 //     `unsettled` in the local upload record by lib/hub-pull.mjs) with the same answer id, when a pull of this
 //     session reported it or this session was already told of it. A question unsettled by an earlier session is
 //     announced once, as waiting for the developer's decision; a changed client answer (a new answer id) is new.
-// It also hands the agent the notices hub-upload.mjs saved at the end of the last turn, and a failure of its own
+// With a client language set (SDD_HUB_CLIENT_LANGUAGE) a developer message, not a session start, also gets one line
+// naming the questions without a current translation of every change that qualifies, by number, with the hub_translate
+// tool to fix it. They come from the local files, with no further request, also when the Hub cannot be reached. A
+// question is named once per session, and again only when its original (text, why, options) has changed since; a
+// change that cannot be read is left out. An unknown language gets its one-line warning once per session instead.
+// The hook also hands the agent the notices hub-upload.mjs saved at the end of the last turn, and a failure of its own
 // request as one line, once per session per kind (session data: see hub-upload.mjs). With nothing to say, no output.
 import { runHook, hookRoot, addContext } from '../lib/hook-io.mjs';
-import { HOOK_REQUEST_MS, hubConfig } from '../lib/hub-client.mjs';
+import { HOOK_REQUEST_MS, clientLanguageWarning, hubConfig } from '../lib/hub-client.mjs';
 import { pendingChanges } from '../lib/hub-pull.mjs';
+import { hubCandidates, untranslatedQuestions } from '../lib/hub-sync.mjs';
 import { PREFIX, errorNotice, freshNotices, sessionOf, withSession } from './hub-upload.mjs';
 import { isMain } from '../lib/report.mjs';
 
@@ -51,6 +57,41 @@ export function judgePending(session, record, pending) {
   return { fresh, unsettled };
 }
 
+/** The untranslated questions of every change that qualifies: [{ change, questions: [{ number, hash }] }]. Never throws. */
+function untranslatedChanges(root, language) {
+  const out = [];
+  try {
+    for (const change of hubCandidates(root)) {
+      try {
+        out.push({ change, questions: untranslatedQuestions(root, change, language) });
+      } catch {
+        // its files cannot be read or parsed: the other changes are still named
+      }
+    }
+  } catch {
+    // the changes cannot be listed: no notice
+  }
+  return out;
+}
+
+/**
+ * The questions this session has not been told of with their present original: [{ change, numbers }]; marks them told.
+ */
+export function judgeUntranslated(session, language, changes) {
+  const out = [];
+  for (const { change, questions } of changes) {
+    const numbers = [];
+    for (const { number, hash } of questions) {
+      const key = `${language}:${change}#${number}`;
+      if (session.untranslated?.[key] === hash) continue;
+      session.untranslated = { ...session.untranslated, [key]: hash };
+      numbers.push(number);
+    }
+    if (numbers.length) out.push({ change, numbers });
+  }
+  return out;
+}
+
 /** The context for the agent, or null. */
 export async function onPrompt(input, cfg = hubConfig()) {
   if (!cfg) return null;
@@ -63,6 +104,9 @@ export async function onPrompt(input, cfg = hubConfig()) {
   } catch (err) {
     failure = errorNotice(err);
   }
+  const onMessage = input.hook_event_name === 'UserPromptSubmit';
+  const language = onMessage ? cfg.clientLanguage : null;
+  const untranslated = language ? untranslatedChanges(root, language) : [];
   const lines = withSession(root, sessionOf(input), (session, record) => {
     const out = [...session.saved];
     session.saved = [];
@@ -81,6 +125,17 @@ export async function onPrompt(input, cfg = hubConfig()) {
             'Pull to see both answers, show them to the developer and settle as they decide (openspec/protocols/hub.md).',
         );
       }
+    }
+    const named = judgeUntranslated(session, language, untranslated);
+    if (named.length) {
+      out.push(
+        `${PREFIX}questions without a current ${language} translation for the client: ${list(named)}. Translate them with the ` +
+          'hub_translate tool (or `node openspec/tooling/bin/hub.mjs translate --change <change> --file <json>`) and follow ' +
+          'openspec/protocols/hub.md.',
+      );
+    }
+    if (onMessage && cfg.unknownLanguage) {
+      out.push(...freshNotices(session, [{ kind: 'unknown-language', line: `${PREFIX}${clientLanguageWarning(cfg.unknownLanguage, cfg.token)}` }]));
     }
     return out;
   });

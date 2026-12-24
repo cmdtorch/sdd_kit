@@ -4,11 +4,17 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { startFakeHub, refusedUrl, runProcess } from './helpers/fake-hub.mjs';
+import { serve } from '../kit/openspec/tooling/bin/hub-mcp.mjs';
+
+// The developer's own Hub settings never reach a test or a process it starts.
+for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = join(REPO, 'kit', 'openspec', 'tooling', 'bin', 'hub-mcp.mjs');
@@ -17,7 +23,7 @@ const KIT_VERSION = JSON.parse(readFileSync(join(REPO, 'kit', 'openspec', 'tooli
 const TOKEN = 'tok-mcp-5ecret';
 const CHANGE = 'add-export';
 const NOT_CONFIGURED = 'Hub is not configured: set SDD_HUB_URL and SDD_HUB_TOKEN';
-const TOOLS = ['hub_upload', 'hub_url', 'hub_status', 'hub_pull', 'hub_settle'];
+const TOOLS = ['hub_upload', 'hub_url', 'hub_status', 'hub_pull', 'hub_translate', 'hub_settle'];
 
 const CLARIFY = `# Clarifications — ${CHANGE}
 
@@ -191,6 +197,19 @@ describe('the protocol', () => {
     await server.close();
   });
 
+  test('a message ends at \\n only: U+2028 and U+2029 stay in the text, bytes may come one by one, the last \\n may lack', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const served = serve({ input, output, env: {} });
+    const ids = ['ə\u2028ь\u2029\u0085end', 'after \\r\\n', 'last'];
+    const [first, second, last] = ids.map((id) => JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' }));
+    for (const byte of Buffer.from(`${first}\n${second}\r\n\n${last}`, 'utf8')) input.write(Buffer.from([byte]));
+    input.end();
+    await served;
+    const answers = output.read().toString('utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(answers, ids.map((id) => ({ jsonrpc: '2.0', id, result: {} })));
+  });
+
   test('stdout holds only JSON-RPC lines', async () => {
     const root = project();
     const server = await ready(root, serverEnv({ SDD_HUB_URL: hub.url, SDD_HUB_TOKEN: TOKEN }));
@@ -203,7 +222,7 @@ describe('the protocol', () => {
 
 describe('the module switch', () => {
   // @scenario hub/tools :: Tools listed without the variables
-  test('without the variables the five tools are listed and each call answers that the Hub is not configured', async () => {
+  test('without the variables the six tools are listed and each call answers that the Hub is not configured', async () => {
     const root = project();
     const server = await ready(root, serverEnv());
     const list = await server.request('tools/list');
@@ -221,6 +240,28 @@ describe('the module switch', () => {
       assert.equal(textOf(r), NOT_CONFIGURED, name);
     }
     await server.close();
+  });
+
+  // @scenario hub/tools :: Translate tool listed
+  test('hub_translate is listed with a change name and the translations by question number', async () => {
+    const root = project();
+    const server = await ready(root, serverEnv());
+    const list = await server.request('tools/list');
+    await server.close();
+    const tool = list.result.tools.find((t) => t.name === 'hub_translate');
+    assert.ok(tool, 'hub_translate is listed');
+    assert.deepEqual(tool.inputSchema.required, ['change', 'translations']);
+    assert.equal(tool.inputSchema.properties.change.type, 'string');
+    const { type, minItems, items } = tool.inputSchema.properties.translations;
+    assert.deepEqual({ type, minItems }, { type: 'array', minItems: 1 });
+    assert.deepEqual(items.required, ['question', 'text']);
+    assert.deepEqual(Object.keys(items.properties), ['question', 'text', 'why', 'options']);
+    assert.equal(items.properties.question.type, 'integer');
+    assert.equal(items.properties.text.type, 'string');
+    assert.deepEqual(items.properties.why.type, ['string', 'null']);
+    assert.equal(items.properties.options.type, 'array');
+    assert.deepEqual(items.properties.options.items.required, ['letter', 'text']);
+    assert.match(tool.description, /translations of questions, not answers/);
   });
 
   // @scenario hub/api-contract :: Only the address set
@@ -311,6 +352,69 @@ describe('the tools', () => {
     assert.deepEqual(pending, []);
     const lines = CLARIFY.split('\n').map((l) => l.trim()).filter((l) => l.length > 3 && !/^\[Answer\]/.test(l));
     for (const line of lines) assert.ok(!textOf(pull).includes(line), `no file line in the pull result: ${line}`);
+  });
+});
+
+const abx = (a, b, x) => [{ letter: 'A', text: a }, { letter: 'B', text: b }, { letter: 'X', text: x }];
+/** Three questions in Russian, as the upload carries them, and the Azerbaijani translation of question 3. */
+const ORIGINAL = {
+  3: { text: 'Кто может выгружать отчёт?', why: 'это решает правило доступа.', options: abx('Только бухгалтеры', 'Все сотрудники', 'Другое') },
+  4: { text: 'За какой период строится отчёт?', why: 'это решает фильтр.', options: abx('За месяц', 'За год', 'Другое') },
+  5: { text: 'В каком формате нужен файл?', why: null, options: abx('CSV', 'XLSX', 'Другое') },
+};
+const AZ_Q3 = { text: 'Hesabatı kim ixrac edə bilər?', why: 'bu, giriş qaydasını müəyyən edir.', options: abx('Yalnız mühasiblər', 'Bütün əməkdaşlar', 'Digər') };
+
+/** The project with the questions 3, 4 and 5 of ORIGINAL and a saved, current translation of question 3 only. */
+function translatedProject() {
+  const root = project();
+  const blocks = Object.entries(ORIGINAL).map(([n, q]) =>
+    [`### Q${n}. ${q.text}`, ...(q.why ? [`Why this is asked: ${q.why}`] : []), ...q.options.map((o) => `- ${o.letter}. ${o.text}`), '', '[Answer]:', ''].join('\n'),
+  );
+  write(root, `openspec/changes/${CHANGE}/clarifications.md`, `# Clarifications — ${CHANGE}\n\nDepth: medium\nAnswer mode: file\n\n## Main round\n\n${blocks.join('\n')}`);
+  const { text, why, options } = ORIGINAL[3];
+  const source = createHash('sha256').update(JSON.stringify([text, why, options.map((o) => [o.letter, o.text])])).digest('hex');
+  write(root, `openspec/changes/${CHANGE}/translations/az.json`, JSON.stringify({ language: 'az', questions: { 3: { source, ...AZ_Q3 } } }));
+  return root;
+}
+
+/** Calls hub_upload in a server with the client language `language`; resolves with the one upload body and the result lines. */
+async function uploadWithLanguage(language) {
+  hubWithStore(hub);
+  const server = await ready(translatedProject(), serverEnv({ SDD_HUB_URL: hub.url, SDD_HUB_TOKEN: TOKEN, SDD_HUB_CLIENT_LANGUAGE: language }));
+  const r = await callTool(server, 'hub_upload', { change: CHANGE });
+  await server.close();
+  assert.notEqual(r.result.isError, true, textOf(r));
+  const uploads = hub.calls('POST').filter((c) => c.path === `/api/v1/changes/${CHANGE}/upload`);
+  assert.equal(uploads.length, 1);
+  return { body: uploads[0].json, lines: textOf(r).split('\n') };
+}
+
+const originalsOf = (body) => Object.fromEntries(body.questions.map((q) => [q.number, { text: q.text, why: q.why, options: q.options }]));
+
+describe('the client language of hub_upload', () => {
+  // @scenario hub/translation :: Translated question uploaded
+  // @scenario hub/translation :: Untranslated questions in the upload result
+  test('with az the body holds the saved translation, null for the others and the originals; the result names Q4 and Q5', async () => {
+    const { body, lines } = await uploadWithLanguage('az');
+    assert.equal(body.clientLanguage, 'az');
+    assert.deepEqual(Object.fromEntries(body.questions.map((q) => [q.number, q.translation])), { 3: AZ_Q3, 4: null, 5: null });
+    assert.deepEqual(originalsOf(body), ORIGINAL);
+    assert.deepEqual(lines, [
+      `Uploaded ${CHANGE} to the Hub (4 files, 4 sent): ${hub.url}/p/demo/changes/${CHANGE}`,
+      'Without an az translation: Q4, Q5. Translate them with hub_translate.',
+    ]);
+  });
+
+  // @scenario hub/translation :: Upload with an unknown language
+  test('with de the body has no clientLanguage and no translation key; the result holds one line of warning', async () => {
+    const { body, lines } = await uploadWithLanguage('de');
+    assert.equal(Object.hasOwn(body, 'clientLanguage'), false);
+    assert.deepEqual(body.questions.map((q) => [q.number, Object.hasOwn(q, 'translation')]), [[3, false], [4, false], [5, false]]);
+    assert.deepEqual(originalsOf(body), ORIGINAL);
+    assert.deepEqual(lines, [
+      `Uploaded ${CHANGE} to the Hub (4 files, 4 sent): ${hub.url}/p/demo/changes/${CHANGE}`,
+      'SDD_HUB_CLIENT_LANGUAGE has the unknown value "de" (allowed: az, ru, en); questions go to the Hub without translations',
+    ]);
   });
 });
 

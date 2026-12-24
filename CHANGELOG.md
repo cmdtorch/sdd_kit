@@ -7,6 +7,30 @@ Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaki
 
 ## Unreleased
 
+**Questions in the client's language.** The client can read the questions of a change in the Hub in Azerbaijani,
+Russian or English, while `clarifications.md` stays in the team's language. Off by default: without the new variable
+nothing changes, the upload included.
+
+- **The variable `SDD_HUB_CLIENT_LANGUAGE`** (`az`, `ru` or `en`, in any letter case), optional, next to `SDD_HUB_URL`
+  and `SDD_HUB_TOKEN`. It never switches the Hub on or off. An unknown value never stops an upload: the agent gets one
+  line of warning and doctor shows a warning.
+- **The agent translates, without an API key.** It translates the text, the reason and every option of each question
+  in the turn that wrote or changed it (`openspec/protocols/hub.md` §5). Answers are never translated.
+- **The tool `hub_translate`** and the command `hub.mjs translate --change <name> --file <json>` check the
+  translations and save all or none of them in `openspec/changes/<change>/translations/<lang>.json`. Commit this
+  folder with the change. A translation whose original changed is no longer sent.
+- **Untranslated questions are named** in the upload result and with the developer's next message. They go to the Hub
+  in the original language.
+- **The contract `docs/hub-api.md`** gains the optional upload fields `clientLanguage` and, per question,
+  `translation`. `asked` always holds the original question. The API version stays 1.
+- **`.mcp.json`:** the `sdd-hub` entry also passes the new variable; the update refreshes an existing entry.
+
+**The Hub must support the new fields** to show the translations. A Hub without this support shows the original
+questions.
+
+Upgrading: an ordinary kit `update`, then review the diff (`.mcp.json` included) and commit it. Set the variable only
+where the client needs another language.
+
 **Repository only (not shipped in the kit):** two fixes of the test bench, found by its first full run.
 
 - **Cost of a resumed session.** With `--resume`, the CLI reports the total cost of the whole session so far. The

@@ -4,6 +4,8 @@
 //
 //   - The module is on only when SDD_HUB_URL and SDD_HUB_TOKEN are both set (hubConfig); a value empty after
 //     trimming or still holding a literal `${` (an unexpanded reference) counts as not set.
+//   - SDD_HUB_CLIENT_LANGUAGE (az, ru or en) names the client's language (readClientLanguage); it never switches the
+//     module. An unknown value counts as no language and gets one line of warning (clientLanguageWarning).
 //   - Every request carries `Authorization: Bearer <token>` and `X-SDD-Hub-API: 1`, is sent once (no retry) and
 //     waits at most its timeout: HOOK_REQUEST_MS in a hook (HOOK_TOTAL_MS in all, see hubDeadline), TOOL_REQUEST_MS
 //     in a tool or command. SDD_HUB_TIME_SCALE (tests only) multiplies every timeout; messages name the nominal one.
@@ -20,6 +22,11 @@ export const HOOK_REQUEST_MS = 3000;
 export const HOOK_TOTAL_MS = 10000;
 /** A tool or command waits this long for one request. */
 export const TOOL_REQUEST_MS = 60000;
+
+/** The values of SDD_HUB_CLIENT_LANGUAGE. */
+export const CLIENT_LANGUAGES = ['az', 'ru', 'en'];
+/** The warning shows at most this many characters of an unknown value. */
+const SHOWN_VALUE_CHARS = 40;
 
 /** Every endpoint the kit calls: method and path template (docs/hub-api.md). */
 export const HUB_ENDPOINTS = [
@@ -38,15 +45,38 @@ const unset = (v) => {
 };
 
 /**
- * The Hub configuration from the environment, or null when the module is off.
- * @returns {{ url: string, token: string, timeScale: number } | null}
+ * The client's language from SDD_HUB_CLIENT_LANGUAGE, with the module on or off. Not set: both fields are null; a
+ * known value: `clientLanguage` in lower case; any other: `unknownLanguage`, the trimmed value as written.
+ * @returns {{ clientLanguage: 'az'|'ru'|'en'|null, unknownLanguage: string|null }}
+ */
+export function readClientLanguage(env = process.env) {
+  const value = unset(env.SDD_HUB_CLIENT_LANGUAGE);
+  const language = value?.toLowerCase();
+  if (CLIENT_LANGUAGES.includes(language)) return { clientLanguage: language, unknownLanguage: null };
+  return { clientLanguage: null, unknownLanguage: value };
+}
+
+/**
+ * The one-line warning about an unknown client language. The value is shown without the token, on one line and cut
+ * to SHOWN_VALUE_CHARS (the token goes first, so the cut leaves no part of it).
+ */
+export function clientLanguageWarning(value, token = unset(process.env.SDD_HUB_TOKEN)) {
+  const chars = [...scrub(value, token).replace(/[\p{C}\p{Z}]+/gu, ' ').trim()];
+  const shown = chars.length > SHOWN_VALUE_CHARS ? `${chars.slice(0, SHOWN_VALUE_CHARS).join('')}…` : chars.join('');
+  return `SDD_HUB_CLIENT_LANGUAGE has the unknown value "${shown}" (allowed: ${CLIENT_LANGUAGES.join(', ')}); questions go to the Hub without translations`;
+}
+
+/**
+ * The Hub configuration from the environment, or null when the module is off. The client language is carried along
+ * (readClientLanguage) and never decides whether the module is on.
+ * @returns {{ url: string, token: string, timeScale: number, clientLanguage: string|null, unknownLanguage: string|null } | null}
  */
 export function hubConfig(env = process.env) {
   const url = unset(env.SDD_HUB_URL);
   const token = unset(env.SDD_HUB_TOKEN);
   if (!url || !token) return null;
   const scale = Number(env.SDD_HUB_TIME_SCALE);
-  return { url: url.replace(/\/+$/, ''), token, timeScale: Number.isFinite(scale) && scale > 0 ? scale : 1 };
+  return { url: url.replace(/\/+$/, ''), token, timeScale: Number.isFinite(scale) && scale > 0 ? scale : 1, ...readClientLanguage(env) };
 }
 
 export class HubError extends Error {

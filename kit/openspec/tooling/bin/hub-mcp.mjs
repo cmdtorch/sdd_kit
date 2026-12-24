@@ -3,7 +3,8 @@
 // The local MCP server `sdd-hub` (openspec/changes/hub-client-answers, design §7): the Hub tools for the agent.
 // Claude Code starts it from the project's `.mcp.json` (the installer registers it there):
 //   "sdd-hub": { "command": "node", "args": ["${CLAUDE_PROJECT_DIR:-.}/openspec/tooling/bin/hub-mcp.mjs"],
-//                "env": { "SDD_HUB_URL": "${SDD_HUB_URL:-}", "SDD_HUB_TOKEN": "${SDD_HUB_TOKEN:-}" } }
+//                "env": { "SDD_HUB_URL": "${SDD_HUB_URL:-}", "SDD_HUB_TOKEN": "${SDD_HUB_TOKEN:-}",
+//                         "SDD_HUB_CLIENT_LANGUAGE": "${SDD_HUB_CLIENT_LANGUAGE:-}" } }
 // Claude Code expands the references, so the token stays in the environment and never in the file.
 //
 // Protocol: newline-delimited JSON-RPC 2.0 on stdin and stdout, no npm dependency. Methods: `initialize` (answers the
@@ -11,7 +12,8 @@
 // `tools/call`; any other request is the error -32601, an unreadable line -32700, an unknown tool -32602. Logs go only
 // to stderr. The server ends when stdin ends.
 //
-// Tools (each takes `change`): hub_upload, hub_url, hub_status, hub_pull, hub_settle (also `question` and
+// Tools (each takes `change`): hub_upload, hub_url, hub_status, hub_pull, hub_translate (also `translations`, a list of
+// { question, text, why, options }; it makes no request) and hub_settle (also `question` and
 // `keep: repository|client`). Each calls the same code as the command of the same name of bin/hub.mjs (COMMANDS) and
 // answers the same short text, never a file's content or the token. Off unless SDD_HUB_URL and SDD_HUB_TOKEN are set:
 // every call then answers "Hub is not configured: set SDD_HUB_URL and SDD_HUB_TOKEN". A request waits at most 60 s
@@ -20,11 +22,12 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 import { parseArgs, isMain } from '../lib/report.mjs';
 import { findRoot } from '../lib/project.mjs';
 import { NOT_CONFIGURED, hubConfig } from '../lib/hub-client.mjs';
 import { KEEP } from '../lib/hub-pull.mjs';
+import { TRANSLATIONS_SHAPE } from '../lib/hub-translate.mjs';
 import { COMMANDS } from './hub.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -64,6 +67,43 @@ export const TOOLS = {
     description: 'Write the unpulled client answers of a change into clarifications.md (marked " (client)", three-way conflict rule). Answers the questions written and every conflict, invalid or missing question; follow openspec/protocols/hub.md.',
     inputSchema: { type: 'object', properties: { change: CHANGE }, required: ['change'] },
   },
+  hub_translate: {
+    command: 'translate',
+    description: 'Save translations of questions, not answers, of a change into the client\'s language (SDD_HUB_CLIENT_LANGUAGE), by question number. Saves all of them or, on any error, none; answers the questions saved and those still untranslated. clarifications.md is not changed and no request is made: the upload at the end of the turn sends the translations.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        change: CHANGE,
+        translations: {
+          type: 'array',
+          minItems: 1,
+          description: 'One item per question; the saved translations of other questions are kept.',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'integer', minimum: 1, description: 'The question number (Q<n>), each one once.' },
+              text: { type: 'string', description: 'The translated question, without the mark "(select all that apply)".' },
+              why: { type: ['string', 'null'], description: 'The translated "Why this is asked:" text; required when the question has one.' },
+              options: {
+                type: 'array',
+                description: 'Every option of the question with its own letter, X included; left out when the question has no options.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    letter: { type: 'string', description: 'The letter of the original option, for example A.' },
+                    text: { type: 'string', description: 'The translated option text, without the letter.' },
+                  },
+                  required: ['letter', 'text'],
+                },
+              },
+            },
+            required: ['question', 'text'],
+          },
+        },
+      },
+      required: ['change', 'translations'],
+    },
+  },
   hub_settle: {
     command: 'settle',
     description: 'Settle one question the pull did not write, only on the developer\'s decision: keep the repository answer or take the client\'s.',
@@ -92,6 +132,9 @@ class RpcError extends Error {
 /** Checks the arguments of a tool before any request; returns an error text or null. */
 function badArguments(name, args) {
   if (typeof args.change !== 'string' || !args.change.trim()) return `${name} needs \`change\`: the name of an active change`;
+  if (name === 'hub_translate' && (!Array.isArray(args.translations) || !args.translations.length)) {
+    return `hub_translate needs \`translations\`: ${TRANSLATIONS_SHAPE}`;
+  }
   if (name === 'hub_settle') {
     const q = Number(args.question);
     if (!Number.isInteger(q) || q <= 0) return 'hub_settle needs `question`: the question number';
@@ -111,6 +154,7 @@ export async function callTool(name, args = {}, { env = process.env, root } = {}
   if (!root) return toolText('No openspec/ directory found: start the server inside the project (CLAUDE_PROJECT_DIR)', true);
   const cliArgs = { _: [tool.command], change: args.change.trim() };
   if (name === 'hub_settle') Object.assign(cliArgs, { question: String(args.question), keep: args.keep });
+  if (name === 'hub_translate') cliArgs.translations = args.translations;
   try {
     const { text, failed } = await COMMANDS[tool.command](cfg, root, cliArgs);
     return toolText(text, Boolean(failed));
@@ -137,7 +181,7 @@ export async function handleMessage(msg, ctx) {
           protocolVersion: typeof params.protocolVersion === 'string' && params.protocolVersion ? params.protocolVersion : PROTOCOL_VERSION,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: SERVER_NAME, version: kitVersion() },
-          instructions: 'Hub tools of sdd-kit: upload a change, its Hub address and status, pull client answers and settle what a pull did not write. Follow openspec/protocols/hub.md.',
+          instructions: 'Hub tools of sdd-kit: upload a change, its Hub address and status, pull client answers, save translations of the questions for the client and settle what a pull did not write. Follow openspec/protocols/hub.md.',
         });
       case 'ping':
         return respond({});
@@ -163,8 +207,7 @@ export function serve({ input = process.stdin, output = process.stdout, env = pr
     if (response) output.write(`${JSON.stringify(response)}\n`);
   };
   const pending = new Set();
-  const rl = createInterface({ input, crlfDelay: Infinity });
-  rl.on('line', (line) => {
+  const onLine = (line) => {
     if (!line.trim()) return;
     let msg;
     try {
@@ -176,8 +219,27 @@ export function serve({ input = process.stdin, output = process.stdout, env = pr
     const job = handleMessage(msg, ctx).then(write, (err) => log('unexpected failure:', err?.stack ?? String(err)));
     pending.add(job);
     job.finally(() => pending.delete(job));
+  };
+  // Lines end at \n only. Not node:readline: since Node 24 it also ends a line at U+2028 and U+2029, which JSON allows
+  // inside a text, for example of a translation.
+  const decoder = new StringDecoder('utf8');
+  let rest = '';
+  input.on('data', (chunk) => {
+    const lines = (rest + (typeof chunk === 'string' ? chunk : decoder.write(chunk))).split('\n');
+    rest = lines.pop();
+    lines.forEach(onLine);
   });
-  return new Promise((done) => rl.on('close', () => Promise.allSettled([...pending]).then(() => done())));
+  return new Promise((done) => {
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      onLine(rest + decoder.end()); // a last line without \n
+      Promise.allSettled([...pending]).then(() => done());
+    };
+    input.on('end', end);
+    input.on('close', end);
+  });
 }
 
 if (isMain(import.meta.url)) {

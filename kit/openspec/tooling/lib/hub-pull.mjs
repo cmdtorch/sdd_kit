@@ -36,7 +36,7 @@ import { parseClarifications, isBlankAnswer, roundStatus } from './clarification
 import { fenceMask, stripComments, toLines } from './markdown.mjs';
 import { changeDir, changeSchema, isClarifyFamily, listChanges, usesNewPlanning } from './project.mjs';
 import { HubError, TOOL_REQUEST_MS, changeAnswers, markPulled, pendingAnswers } from './hub-client.mjs';
-import { HubChangeError, changeManifest, checkChange, readRecord, updateRecord, uploadToHub } from './hub-sync.mjs';
+import { HubChangeError, checkChange, differsFromLastUpload, readRecord, updateRecord, uploadToHub } from './hub-sync.mjs';
 
 export const CLIENT_MARK = ' (client)';
 export const KEEP = ['repository', 'client'];
@@ -227,9 +227,9 @@ async function markItems(cfg, change, items, opts, wrote) {
   }
 }
 
-/** Uploads the change after the pull when its files differ from its last upload; an error is reported, not thrown. */
+/** Uploads the change after the pull when it differs from its last upload; an error is reported, not thrown. */
 async function uploadAfter(cfg, root, change, opts) {
-  if (readRecord(root).changes[change]?.manifest === changeManifest(root, change).hash) return { upload: null, uploadError: null };
+  if (!differsFromLastUpload(cfg, root, change)) return { upload: null, uploadError: null };
   try {
     return { upload: await uploadToHub(cfg, root, change, opts), uploadError: null };
   } catch (err) {

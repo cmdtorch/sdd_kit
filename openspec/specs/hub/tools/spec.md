@@ -45,7 +45,7 @@ The kit SHALL ship a local MCP server that talks to Claude Code over standard in
 - **THEN** the server lists its tools, and each call answers that the Hub is not configured
 
 ### Requirement: The Hub tools
-The server SHALL offer these tools, each taking a change name: upload (a confirmation and the change's Hub address), address (the developer page), status (the links, questions sent and answered), pull (the questions written, every conflict and skipped question) and settle one conflict by the developer's decision (keep the repository answer or take the client's). No tool SHALL create, change or close a client link, and no result SHALL hold a change file's content or the token.
+The server SHALL offer these tools, each taking a change name: upload (a confirmation and the change's Hub address), address (the developer page), status (the links, questions sent and answered), pull (questions written, conflicts and skipped questions), translate (save translations) and settle one conflict as the developer decides (keep the repository answer or take the client's). No tool SHALL create, change or close a client link, and no result SHALL hold a change file's content or the token.
 
 #### Scenario: Address of a change
 - **GIVEN** the Hub is configured and the change `add-export` was uploaded
@@ -84,6 +84,10 @@ The server SHALL offer these tools, each taking a change name: upload (a confirm
 - **WHEN** the agent uploads and pulls `add-export`
 - **THEN** neither result holds a line of `clarifications.md` or another change file
 
+#### Scenario: Translate tool listed
+- **WHEN** Claude Code asks the server for its tools
+- **THEN** the list holds `hub_translate`, which takes a change name and the translations by question number
+
 ### Requirement: The same actions from the command line
 Every tool SHALL have a command of the kit's Hub script that does the same and prints the same result, so the hooks and a developer in a terminal can use it without Claude Code.
 
@@ -97,3 +101,15 @@ The kit SHALL give the agent written rules for the Hub: answer a request for the
 #### Scenario: Developer asks for the link
 - **WHEN** the developer asks the agent for the Hub link of `add-export`
 - **THEN** the agent answers with the address returned by the address tool
+
+### Requirement: The MCP entry passes the client language
+The `sdd-hub` entry that install and update write into `.mcp.json` SHALL pass `SDD_HUB_CLIENT_LANGUAGE` to the server as the reference `${SDD_HUB_CLIENT_LANGUAGE:-}`, next to `SDD_HUB_URL` and `SDD_HUB_TOKEN`. An ordinary update SHALL refresh the entry of a project that has it without this variable.
+
+#### Scenario: Entry of a new install
+- **WHEN** the kit is installed into a project
+- **THEN** the `env` of `sdd-hub` in `.mcp.json` holds `SDD_HUB_CLIENT_LANGUAGE` with the value `${SDD_HUB_CLIENT_LANGUAGE:-}`, and the references of the two other variables
+
+#### Scenario: Update refreshes an older entry
+- **GIVEN** a project whose `.mcp.json` lists `postgres` and an `sdd-hub` entry with only `SDD_HUB_URL` and `SDD_HUB_TOKEN` in its `env`
+- **WHEN** the kit is updated without any extra option
+- **THEN** the `sdd-hub` entry also passes `SDD_HUB_CLIENT_LANGUAGE`, and `postgres` is unchanged

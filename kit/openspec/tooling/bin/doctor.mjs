@@ -18,7 +18,8 @@
 // with them one `GET /api/v1/answers/pending` (at most 5 s, in a child process so the check stays synchronous) tells
 // whether the Hub answers and takes the token; a failure is a warning, never with the token. The `.mcp.json` line
 // warns when the project's `.mcp.json` is missing, not valid JSON or lacks the Hub MCP server `sdd-hub`; the fix is
-// the kit update, which registers it.
+// the kit update, which registers it. An unknown SDD_HUB_CLIENT_LANGUAGE is a warning (`hub language`) with the Hub on or
+// off; without the variable, or with a known value, nothing is said.
 // Node: 22.12.0 or newer (the minimum of the OpenSpec 2 npm package), compared by the full version.
 // Skills: the drift check of lib/skills.mjs (OpenSpec's `update --dry-run` with the pinned CLI, the file check
 // otherwise); drift and a check that could not run are warnings. Every file left in `.claude/commands/opsx/` (OpenSpec
@@ -33,7 +34,7 @@ import { findRoot, subagentModel, subagentModelWarning, versionAtLeast } from '.
 import { skillDrift, openspecBin, SKILLS_FIX, SKILLS_CHECK_COMMAND } from '../lib/skills.mjs';
 import { parseArgs, isMain } from '../lib/report.mjs';
 import { CLONES_FILE, readClones, mergeEntries, cloneLine } from '../lib/clones.mjs';
-import { hubConfig } from '../lib/hub-client.mjs';
+import { hubConfig, readClientLanguage, clientLanguageWarning } from '../lib/hub-client.mjs';
 
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 15000, ...opts, env: { ...process.env, OPENSPEC_TELEMETRY: '0', ...(opts.env || {}) } });
 const has = (cmd) => run('sh', ['-c', `command -v '${cmd.replace(/'/g, '')}'`]).status === 0;
@@ -156,6 +157,12 @@ catch (e) { console.log(JSON.stringify({ ok: false, kind: e.kind ?? 'other', mes
   add('warning', 'hub', message, fix);
 }
 
+/** Doctor item about SDD_HUB_CLIENT_LANGUAGE: a warning for an unknown value, with the Hub on or off. */
+function hubLanguage(add) {
+  const { unknownLanguage } = readClientLanguage(process.env);
+  if (unknownLanguage) add('warning', 'hub language', clientLanguageWarning(unknownLanguage), 'set SDD_HUB_CLIENT_LANGUAGE to az, ru or en, or remove it');
+}
+
 /** Doctor item about `.mcp.json`: the Hub MCP server `sdd-hub` registered or not. */
 function mcpConfig(root, add, update) {
   const file = join(root, '.mcp.json');
@@ -274,6 +281,7 @@ export function doctor(root, { nodeVersion = process.versions.node } = {}) {
   const update = `npx github:cmdtorch/sdd_kit#v${kit.kitVersion} update`;
   mcpConfig(root, add, update);
   hub(add, update);
+  hubLanguage(add);
 
   projectTools(root, add);
   clones(root, add);

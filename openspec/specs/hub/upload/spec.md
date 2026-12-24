@@ -48,7 +48,7 @@ An upload SHALL hold every file of the change folder (`sources/` included) and t
 - **THEN** the Hub no longer lists `sources/D2.md` for the change
 
 ### Requirement: The upload hook
-At the end of every agent turn (each time the agent tries to stop) the kit SHALL upload every active change of the project that qualifies and whose files differ from the last successful upload made from this working copy, including edits made by the developer by hand, by a shell command or by a pull. It SHALL wait for the Hub within the hook limits and SHALL NOT block the stop. When nothing changed, it SHALL make no request. The hook SHALL NOT write into any file of a change.
+At the end of every agent turn (each time the agent tries to stop) the kit SHALL upload every active change of the project that qualifies and whose files or client language differ from the last successful upload made from this working copy, including edits made by the developer by hand, by a shell command or by a pull. It SHALL wait for the Hub within the hook limits and SHALL NOT block the stop. When nothing changed, it SHALL make no request. The hook SHALL NOT write into any file of a change.
 
 #### Scenario: Developer answered in the file
 - **GIVEN** the developer filled in two `[Answer]:` tags of `add-export` by hand
@@ -56,7 +56,7 @@ At the end of every agent turn (each time the agent tries to stop) the kit SHALL
 - **THEN** `add-export` is uploaded with the two answers
 
 #### Scenario: Nothing changed
-- **GIVEN** no file of any active change changed since the last successful upload
+- **GIVEN** no file of any active change and no client language changed since the last successful upload
 - **WHEN** the agent ends a turn
 - **THEN** the hook makes no request to the Hub
 
@@ -78,6 +78,16 @@ At the end of every agent turn (each time the agent tries to stop) the kit SHALL
 #### Scenario: Hook writes no change file
 - **WHEN** the upload hook runs, with the Hub up or down
 - **THEN** no file under `openspec/changes/` is created, changed or deleted
+
+#### Scenario: Client language changed
+- **GIVEN** `add-export` was uploaded with `SDD_HUB_CLIENT_LANGUAGE` not set, and no file has changed since
+- **WHEN** the agent ends a turn with `SDD_HUB_CLIENT_LANGUAGE=az`, and then ends another turn
+- **THEN** `add-export` is uploaded once with `clientLanguage: "az"`, and the second turn makes no request
+
+#### Scenario: Client language removed
+- **GIVEN** `add-export` was uploaded with `SDD_HUB_CLIENT_LANGUAGE=az`, and no file has changed since
+- **WHEN** the agent ends a turn with the variable not set
+- **THEN** `add-export` is uploaded without `clientLanguage` and without a `translation` field
 
 ### Requirement: Archived changes are marked in the Hub
 When `openspec archive` of a change succeeds, the kit SHALL tell the Hub that the change is archived. A failed or blocked archive SHALL send nothing. A mark the Hub did not take SHALL be kept on the machine and sent again at the next end of a turn until the Hub takes it.

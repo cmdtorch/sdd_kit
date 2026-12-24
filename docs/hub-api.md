@@ -19,6 +19,13 @@ A value that is empty after trimming, or that still holds a literal `${` (an une
 set. With either variable not set the kit makes no request: hooks do nothing and every tool and command answers
 `Hub is not configured: set SDD_HUB_URL and SDD_HUB_TOKEN`. No other setting switches the module.
 
+## The client language
+
+`SDD_HUB_CLIENT_LANGUAGE` is optional and names the language the client reads: `az`, `ru` or `en`, in any letter
+case, spaces at the ends ignored. It does not switch the module on or off. A value that is empty after trimming or
+still holds a literal `${` counts as not set. With it not set, or with any other value (the kit warns about that
+one), the upload holds none of the translation fields described with the upload below.
+
 ## Every request
 
 | Header | Value |
@@ -94,9 +101,78 @@ change; a file not in the list is no longer part of the change. The Hub creates 
   first `Recommended:` text as written or `null`, `answer` the repository answer (empty string when blank),
   `followUpOf` the numbers of the questions this one follows up (`(follow-up to Q1, Q2)`), `[]` when none. Texts
   are the file's, unchanged.
+- `clientLanguage` and, per question, `translation`: optional, see "Translations" below.
 - Answer: `{url, missing}`. `url` is the Hub address of the change; `missing` lists the SHA-256 of the listed files
   whose contents the Hub does not hold yet. The kit then sends each with `PUT /api/v1/blobs/{sha256}`. A file the
   Hub already holds (from any change of the project) is never sent again, so an interrupted upload resumes.
+
+#### Translations
+
+With a client language set, the upload also holds the questions in that language. Both fields are optional:
+
+- `clientLanguage` (on the upload): `az`, `ru` or `en`, always lower case.
+- `translation` (on every question of an upload with `clientLanguage`): `{text, why, options: [{letter, text}]}`, or
+  `null` when the question has no current translation. `why` is `null` when the original has none; the options have
+  the same letters in the same order as the original. `text` does not hold the mark `(select all that apply)`: the
+  Hub reads `multiple`.
+
+An upload without `clientLanguage` has no `translation` field on any question. The other fields of the upload are
+the same with and without a client language. This example leaves out `files` and the other top-level fields:
+
+```json
+{
+  "clientLanguage": "az",
+  "questions": [
+    {
+      "number": 3,
+      "round": "Main",
+      "text": "Which formats does the export offer? (select all that apply)",
+      "why": "The export screen lists one button per format.",
+      "multiple": true,
+      "options": [
+        { "letter": "A", "text": "CSV" },
+        { "letter": "B", "text": "XLSX" },
+        { "letter": "X", "text": "Other" }
+      ],
+      "recommended": "A, B",
+      "answer": "",
+      "followUpOf": [],
+      "translation": {
+        "text": "Eksport hansı formatları təklif edir?",
+        "why": "Eksport ekranında hər format üçün bir düymə var.",
+        "options": [
+          { "letter": "A", "text": "CSV" },
+          { "letter": "B", "text": "XLSX" },
+          { "letter": "X", "text": "Digər" }
+        ]
+      }
+    },
+    {
+      "number": 4,
+      "round": "Main",
+      "text": "Who may export?",
+      "why": null,
+      "multiple": false,
+      "options": [
+        { "letter": "A", "text": "Administrators" },
+        { "letter": "X", "text": "Other" }
+      ],
+      "recommended": "A",
+      "answer": "",
+      "followUpOf": [],
+      "translation": null
+    }
+  ]
+}
+```
+
+- The question's own `text`, `why` and `options` always stay the original of `clarifications.md`.
+- Each upload replaces the client language and the translations of the previous one. After an upload without
+  `clientLanguage` the Hub holds no translation of the change.
+- The Hub shows the client the `translation` of a question when the latest upload holds one, else the original. A
+  question may be put on a link in both cases.
+- The fields are only added, so the API version stays 1. A Hub that does not know them ignores them and shows the
+  original.
 
 ### `PUT /api/v1/blobs/{sha256}`
 
@@ -163,8 +239,9 @@ The unpulled client answers of one change.
 
 - `choice`: the letters the client picked, the text of Other (`other`, or `null`) and a free note (`note`, or
   `null`).
-- `asked`: the question line and option lines as the client saw them, so the kit can tell when the question changed
-  in the repository after the client answered.
+- `asked`: the original question line and option lines (the question's own `text` and `options` in the upload) as
+  they were when the client answered. `asked` always holds the original, even when the client saw the translation,
+  so the kit can tell when the question changed in the repository after the client answered.
 - `synced`: the repository answer the Hub last knew for this question (below); empty string when it was blank.
 - `404` when the change was never uploaded.
 

@@ -4,7 +4,8 @@
 // the MCP server sdd-hub, with the same results, for the hooks and for a developer in a terminal.
 //   node openspec/tooling/bin/hub.mjs upload [--change <name>] [--json]
 //       uploads the change (every file of its folder and its parsed questions); without --change, every active
-//       change of the clarify family with clarifications.md whose files changed since its last upload from here
+//       change of the clarify family with clarifications.md whose files or client language changed since its last upload
+//       from here; the result names the questions without a translation into SDD_HUB_CLIENT_LANGUAGE
 //   node openspec/tooling/bin/hub.mjs url    --change <name> [--json]
 //       the developer page address of the change in the Hub; a change the Hub does not know yet is uploaded first
 //   node openspec/tooling/bin/hub.mjs status --change <name> [--json]
@@ -12,6 +13,10 @@
 //   node openspec/tooling/bin/hub.mjs pull   --change <name> [--json]
 //       writes the change's unpulled client answers into clarifications.md (lib/hub-pull.mjs: ` (client)` mark,
 //       three-way rule) and prints the questions written and every conflict, invalid or missing question
+//   node openspec/tooling/bin/hub.mjs translate --change <name> --file <json> [--json]
+//       checks and saves translations of the change's questions into SDD_HUB_CLIENT_LANGUAGE, all or nothing, and names
+//       the questions still untranslated (lib/hub-translate.mjs); the file, relative to the current folder, holds the
+//       list the tool hub_translate takes: [{ question, text, why, options: [{ letter, text }] }]; makes no request
 //   node openspec/tooling/bin/hub.mjs settle --change <name> --question <n> --keep repository|client [--json]
 //       settles one question the pull did not write, on the developer's decision
 //   node openspec/tooling/bin/hub.mjs pending [--json]
@@ -19,10 +24,12 @@
 // Off unless SDD_HUB_URL and SDD_HUB_TOKEN are set. A request waits at most 60 s and is not retried. Results go to
 // stdout; an error goes to stderr (with --json: `{ ok: false, error, kind }` on stdout) with exit code 1. No result
 // holds a file's content or the token. `--root <dir>` names the project (default: found from the current folder).
+import { readFileSync } from 'node:fs';
 import { parseArgs, isMain } from '../lib/report.mjs';
 import { findRoot } from '../lib/project.mjs';
 import { NOT_CONFIGURED, hubConfig } from '../lib/hub-client.mjs';
-import { changeAddress, changeStatus, formatAddress, formatStatus, formatUpload, formatUploadChanged, uploadChangedToHub, uploadToHub } from '../lib/hub-sync.mjs';
+import { changeAddress, changeStatus, checkChange, formatAddress, formatStatus, formatUpload, formatUploadChanged, parsedQuestions, uploadChangedToHub, uploadToHub } from '../lib/hub-sync.mjs';
+import { TRANSLATIONS_SHAPE, formatTranslate, saveTranslations } from '../lib/hub-translate.mjs';
 import { KEEP, formatPending, formatPull, formatSettle, pendingChanges, pullAnswers, settleAnswer } from '../lib/hub-pull.mjs';
 
 const USAGE = [
@@ -30,6 +37,7 @@ const USAGE = [
   '       hub.mjs url    --change <name> [--json]',
   '       hub.mjs status --change <name> [--json]',
   '       hub.mjs pull   --change <name> [--json]',
+  '       hub.mjs translate --change <name> --file <json> [--json]',
   '       hub.mjs settle --change <name> --question <n> --keep repository|client [--json]',
   '       hub.mjs pending [--json]',
 ].join('\n');
@@ -46,6 +54,26 @@ const needChange = (args) => {
   if (typeof args.change !== 'string' || !args.change) throw new CommandError('usage', `--change <name> is required\n${USAGE}`);
   return args.change;
 };
+
+/** The list of translations in the JSON file `--file` names. */
+function readTranslationList(file) {
+  if (typeof file !== 'string' || !file) throw new CommandError('usage', `--file <json> is required\n${USAGE}`);
+  const fail = (why) => new CommandError('file', `${file} ${why}; no translation saved`);
+  let content;
+  try {
+    content = readFileSync(file, 'utf8');
+  } catch (err) {
+    throw fail(`cannot be read (${err?.code ?? 'error'})`);
+  }
+  let list;
+  try {
+    list = JSON.parse(content.replace(/^\uFEFF/, ''));
+  } catch {
+    throw fail('is not valid JSON'); // the parser's own message quotes the file
+  }
+  if (!Array.isArray(list) || !list.length) throw fail(`must hold ${TRANSLATIONS_SHAPE}`);
+  return list;
+}
 
 /** Each command: (cfg, root, args) → { json, text }. */
 export const COMMANDS = {
@@ -69,6 +97,14 @@ export const COMMANDS = {
   async pull(cfg, root, args) {
     const result = await pullAnswers(cfg, root, needChange(args));
     return { json: result, text: formatPull(result) };
+  },
+  async translate(cfg, root, args) {
+    const change = needChange(args);
+    // the tool passes the list itself, the command line a file
+    const list = Array.isArray(args.translations) ? args.translations : readTranslationList(args.file);
+    checkChange(root, change);
+    const result = saveTranslations(cfg, root, change, parsedQuestions(root, change), list);
+    return { json: result, text: formatTranslate(result) };
   },
   async settle(cfg, root, args) {
     const change = needChange(args);

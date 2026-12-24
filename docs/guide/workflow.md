@@ -379,10 +379,17 @@ steps above; changes started before the list existed finish under the old rules.
 When `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set ([install](install.md#the-hub-optional)), the client can answer the
 questions of a change in the Hub, a website, instead of through you. The agent follows `openspec/protocols/hub.md`.
 
-- **Upload.** At the end of each agent turn, every active change with a `clarifications.md` whose files changed is
-  uploaded with all its files, `sources/` included. Ask the agent for "the Hub link of add-sales-export": it answers
-  with the change's developer page. There you choose which questions go to the client and create the link; the
-  agent never does.
+- **Upload.** At the end of each agent turn, every active change with a `clarifications.md` whose files or client
+  language changed is uploaded with all its files, `sources/` included. Ask the agent for "the Hub link of
+  add-sales-export": it answers with the change's developer page. There you choose which questions go to the client
+  and create the link; the agent never does.
+- **The client's language.** With `SDD_HUB_CLIENT_LANGUAGE` set to `az`, `ru` or `en`, the agent translates each
+  question it writes or changes in the same turn: the text, the reason and every option. The client sees the
+  translation in the Hub, or the original when a question has none. `clarifications.md` stays in the team's language.
+  The translations are saved in `translations/<lang>.json` of the change (for example `translations/az.json`): commit
+  the folder with the change and do not edit it by hand. When you edit a question, its translation no longer counts,
+  and with your next message the agent is told to translate it again. Answers are not translated: a text the client
+  types arrives in `clarifications.md` as it was typed.
 - **New answers.** At session start and before each of your messages the agent is told which changes have client
   answers not pulled yet. It pulls them: each answer is written into its `[Answer]:` tag with ` (client)` after it,
   for example `[Answer]: B (client)`. In a terminal: `node openspec/tooling/bin/hub.mjs pull --change <name>`.
@@ -412,5 +419,5 @@ questions of a change in the Hub, a website, instead of through you. The agent f
 | E2E stage | `e2e-run.mjs` runs Playwright and records the run in `e2e-runs.json` |
 | last task checked | a reminder of the end-of-apply steps |
 | `openspec archive` | archive gate |
-| end of each turn, with the Hub on | `hub-upload` uploads the changes whose files changed, and resends archive marks |
-| session start and your next message, with the Hub on | `hub-answers` tells the agent which changes have unpulled client answers |
+| end of each turn, with the Hub on | `hub-upload` uploads the changes whose files or client language changed, and resends archive marks |
+| session start and your next message, with the Hub on | `hub-answers` tells the agent which changes have unpulled client answers and, with your message, which questions have no translation into the client's language |

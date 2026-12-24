@@ -5,9 +5,9 @@
 // hubConfig): then it exits at once, without output and without a request.
 //
 //   Stop         resends the archive marks the Hub has not taken yet, then uploads every change that qualifies
-//                (lib/hub-sync.mjs: clarify family, with clarifications.md) and whose files differ from its last
-//                successful upload from this working copy; nothing changed and no mark queued → no request. It waits
-//                at most 3 s per request and 10 s in all (HOOK_REQUEST_MS, HOOK_TOTAL_MS); an upload cut by the
+//                (lib/hub-sync.mjs: clarify family, with clarifications.md) and whose files or client language
+//                differ from its last successful upload from this working copy; nothing changed and no mark queued → no
+//                request. It waits at most 3 s per request and 10 s in all (HOOK_REQUEST_MS, HOOK_TOTAL_MS); an upload cut by the
 //                budget goes on at the next end of a turn without sending finished files again. A Stop hook cannot
 //                hand the agent context: its notices are saved in the local upload record and delivered by
 //                hub-answers.mjs with the next prompt, and shown to the developer at once as a `systemMessage`.
@@ -18,8 +18,10 @@
 //
 // A failure becomes one line of notice, shown once per session per kind (`unreachable`, `token`, `too-old`, `other`,
 // `too-large:<path>`); a success shows nothing. Session data lives in the record's `sessions` (lib/hub-sync.mjs):
-//   sessions.<session id> = { start, at, shown: [kind], saved: [line], named: { "<change>#<n>": answerId } }
-// `named` belongs to hub-answers.mjs. Sessions untouched for a week are dropped.
+//   sessions.<session id> = { start, at, shown: [kind], saved: [line], named: { "<change>#<n>": answerId },
+//                             untranslated: { "<lang>:<change>#<n>": hash of the original } }
+// `named` and `untranslated` belong to hub-answers.mjs; `untranslated` (the questions named as without a translation)
+// is there only once a question was named. Sessions untouched for a week are dropped.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runHook, hookRoot, addContext } from '../lib/hook-io.mjs';
@@ -68,6 +70,7 @@ export function withSession(root, key, fn) {
       saved: Array.isArray(before.saved) ? [...before.saved] : [],
       named: before.named && typeof before.named === 'object' ? { ...before.named } : {},
     };
+    if (before.untranslated && typeof before.untranslated === 'object') session.untranslated = { ...before.untranslated };
     const next = { ...record, sessions };
     out = fn(session, next);
     session.at = now.toISOString();

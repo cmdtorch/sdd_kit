@@ -11,12 +11,17 @@
 //     the Hub refuses as too large (413) is named and skipped; the record is updated only when no blob is missing
 //     (refused ones aside), so an interrupted upload resumes without sending finished blobs again (uploadToHub,
 //     uploadChangedToHub).
+//   - Client language (cfg.clientLanguage, lib/hub-client.mjs): with one, the body also holds `clientLanguage` and per
+//     question its current `translation` or null (lib/hub-translate.mjs), and the result names the untranslated
+//     questions; without one the body has neither field. A change also differs from its last upload when the
+//     language does (differsFromLastUpload).
 //   - Address and status of a change (changeAddress uploads a change the Hub does not know yet; changeStatus).
 //
 // The local record is `<tmp>/sdd-kit-hub/<key of the canonical project root>.json`, one per working copy, never in
 // the change or in git; a lost record only costs one more upload:
-//   { root, changes: { <change>: { manifest, url, refused: { <sha256>: <path> }, at } }, archive: [<change>],
-//     sessions: { <session id>: { ... } } }
+//   { root, changes: { <change>: { manifest, clientLanguage, url, refused: { <sha256>: <path> }, at } },
+//     archive: [<change>], sessions: { <session id>: { ... } } }
+// `clientLanguage` is the language of the last complete upload; null or missing means not set.
 // `archive` (the archive marks the Hub has not taken) and `sessions` (notices shown, saved notices, questions
 // announced) belong to the hooks; this module only keeps them. Nothing here writes into a change.
 import { execFile } from 'node:child_process';
@@ -28,7 +33,8 @@ import { parseClarifications, isBlankAnswer } from './clarifications.mjs';
 import { toLines } from './markdown.mjs';
 import { changeDir, changeSchema, isClarifyFamily, listChanges, usesNewPlanning } from './project.mjs';
 import { canonicalRoot } from './session-state.mjs';
-import { HubError, TOOL_REQUEST_MS, getChange, putBlob, uploadChange } from './hub-client.mjs';
+import { HubError, TOOL_REQUEST_MS, clientLanguageWarning, getChange, putBlob, uploadChange } from './hub-client.mjs';
+import { questionTranslations, untranslatedLine } from './hub-translate.mjs';
 
 export const RECORD_DIR_NAME = 'sdd-kit-hub';
 const MULTIPLE = '(select all that apply)';
@@ -146,8 +152,22 @@ export function gitBranch(root) {
   });
 }
 
-/** The upload body of a change (POST /api/v1/changes/{change}/upload) and its manifest: { body, manifest }. */
-export async function buildUpload(root, name) {
+/**
+ * The questions of a change without a current translation into `language`: [{ number, hash }] in file order, `hash`
+ * that of the original (it changes when the text, the why or an option does). Reads local files only.
+ */
+export function untranslatedQuestions(root, name, language) {
+  return untranslated(questionTranslations(root, name, language, parsedQuestions(root, name)));
+}
+
+const untranslated = (states) => states.filter((s) => s.translation === null).map(({ number, hash }) => ({ number, hash }));
+
+/**
+ * The upload body of a change (POST /api/v1/changes/{change}/upload), its manifest and the numbers of the questions
+ * without a translation: { body, manifest, untranslated: [n] }. Without `clientLanguage` the body has no translation
+ * field and `untranslated` is [].
+ */
+export async function buildUpload(root, name, clientLanguage = null) {
   const manifest = changeManifest(root, name);
   const body = {
     branch: await gitBranch(root),
@@ -156,7 +176,11 @@ export async function buildUpload(root, name) {
     files: manifest.files,
     questions: parsedQuestions(root, name),
   };
-  return { body, manifest };
+  if (!clientLanguage) return { body, manifest, untranslated: [] };
+  const states = questionTranslations(root, name, clientLanguage, body.questions);
+  body.clientLanguage = clientLanguage;
+  body.questions = body.questions.map((q, i) => ({ ...q, translation: states[i].translation }));
+  return { body, manifest, untranslated: untranslated(states).map((q) => q.number) };
 }
 
 // ---------------------------------------------------------------- the local record
@@ -197,11 +221,20 @@ export function updateRecord(root, fn) {
   return next;
 }
 
-/** The candidates whose files differ from their last successful upload from this working copy. */
-export function changedCandidates(root) {
-  const { changes } = readRecord(root);
-  return hubCandidates(root).filter((name) => changes[name]?.manifest !== changeManifest(root, name).hash);
+/** True when the files or the client language of a change differ from its last complete upload from this working copy. */
+export function differsFromLastUpload(cfg, root, name, { changes } = readRecord(root)) {
+  const last = changes[name];
+  return (last?.clientLanguage ?? null) !== (cfg.clientLanguage ?? null) || last?.manifest !== changeManifest(root, name).hash;
 }
+
+/** The candidates that differ from their last complete upload (differsFromLastUpload). */
+export function changedCandidates(cfg, root) {
+  const record = readRecord(root);
+  return hubCandidates(root).filter((name) => differsFromLastUpload(cfg, root, name, record));
+}
+
+/** The warning about an unknown client language, or null. */
+const languageWarning = (cfg) => (cfg.unknownLanguage ? clientLanguageWarning(cfg.unknownLanguage, cfg.token) : null);
 
 // ---------------------------------------------------------------- upload
 
@@ -216,17 +249,23 @@ function nextTimeout({ deadline, requestMs = TOOL_REQUEST_MS } = {}) {
 
 /**
  * Uploads one change: the manifest and questions, then the blobs the Hub lacks.
- * Resolves with { change, url, complete, files, sent: [sha256], refused: [path], remaining }:
- *   complete   no blob is missing any more (refused ones aside); only then the record holds the manifest hash
- *   remaining  blobs still to send when the time budget ran out
+ * Resolves with { change, url, complete, files, sent: [sha256], refused: [path], remaining, clientLanguage,
+ * untranslated: [n], languageWarning }:
+ *   complete         no blob is missing any more (refused ones aside); only then the record holds the manifest hash
+ *                    and the client language
+ *   remaining        blobs still to send when the time budget ran out
+ *   clientLanguage   the language of the translations, null without one
+ *   untranslated     the numbers of the questions without a current translation; [] without a language
+ *   languageWarning  the line about an unknown SDD_HUB_CLIENT_LANGUAGE, or null
  * Throws HubChangeError for a change that does not qualify (before any request) and HubError when a request
  * fails, except a blob request cut by the end of the time budget (then complete is false).
  */
 export async function uploadToHub(cfg, root, name, opts = {}) {
   checkChange(root, name);
-  const { body, manifest } = await buildUpload(root, name);
+  const clientLanguage = cfg.clientLanguage ?? null;
+  const { body, manifest, untranslated: numbers } = await buildUpload(root, name, clientLanguage);
   const timeoutMs = nextTimeout(opts);
-  const result = { change: name, url: null, complete: false, files: manifest.files.length, sent: [], refused: [], remaining: 0 };
+  const result = { change: name, url: null, complete: false, files: manifest.files.length, sent: [], refused: [], remaining: 0, clientLanguage, untranslated: numbers, languageWarning: languageWarning(cfg) };
   if (timeoutMs <= 0) {
     result.remaining = manifest.files.length;
     return result;
@@ -281,7 +320,7 @@ export async function uploadToHub(cfg, root, name, opts = {}) {
   result.complete = !cut;
   updateRecord(root, (record) => {
     const entry = { ...(record.changes[name] ?? {}), url: result.url ?? record.changes[name]?.url ?? null, refused };
-    if (result.complete) Object.assign(entry, { manifest: manifest.hash, at: new Date().toISOString() });
+    if (result.complete) Object.assign(entry, { manifest: manifest.hash, clientLanguage, at: new Date().toISOString() });
     return { ...record, changes: { ...record.changes, [name]: entry } };
   });
   return result;
@@ -291,14 +330,14 @@ export async function uploadToHub(cfg, root, name, opts = {}) {
 const FATAL = new Set(['unreachable', 'token', 'too-old']);
 
 /**
- * Uploads every candidate whose files differ from its last successful upload (the Stop hook, `hub.mjs upload`
+ * Uploads every candidate whose files or client language differ from its last complete upload (the Stop hook, `hub.mjs upload`
  * without a change). Makes no request when nothing changed. Resolves with
- * { uploaded: [result of uploadToHub], errors: [{ change, error }], skipped: [change] } — `skipped` are the changed
- * changes not tried because the time budget ran out or the Hub failed for all of them.
+ * { uploaded: [result of uploadToHub], errors: [{ change, error }], skipped: [change], languageWarning } —
+ * `skipped` are the changed changes not tried because the time budget ran out or the Hub failed for all of them.
  */
 export async function uploadChangedToHub(cfg, root, opts = {}) {
-  const out = { uploaded: [], errors: [], skipped: [] };
-  const changed = changedCandidates(root);
+  const out = { uploaded: [], errors: [], skipped: [], languageWarning: languageWarning(cfg) };
+  const changed = changedCandidates(cfg, root);
   for (let i = 0; i < changed.length; i++) {
     const name = changed[i];
     if (opts.deadline && opts.deadline.expired()) {
@@ -367,29 +406,33 @@ export function refusedLines(refused) {
   return refused.map((path) => `${path} is too large for the Hub; the other files were uploaded.`);
 }
 
+/** The lines about the client language in an upload result: the untranslated questions, an unknown language. */
+const languageLines = ({ clientLanguage, untranslated, languageWarning }) => [untranslatedLine(clientLanguage, untranslated), languageWarning].filter(Boolean);
+
 /** The text of an upload result. Never holds a file's content. */
 export function formatUpload(result) {
   const lines = [];
   if (result.complete) lines.push(`Uploaded ${result.change} to the Hub (${plural(result.files, 'file', 'files')}, ${result.sent.length} sent): ${result.url ?? '(no address)'}`);
   else lines.push(`Upload of ${result.change} not finished: ${plural(result.remaining, 'file', 'files')} still to send; the next upload goes on.`);
-  lines.push(...refusedLines(result.refused));
+  lines.push(...refusedLines(result.refused), ...languageLines(result));
   return lines.join('\n');
 }
 
-/** The text of the upload of every changed change. */
+/** The text of the upload of every changed change; the warning about an unknown language comes once, at the end. */
 export function formatUploadChanged(out) {
   const lines = [];
-  for (const r of out.uploaded) lines.push(formatUpload(r));
+  for (const r of out.uploaded) lines.push(formatUpload({ ...r, languageWarning: null }));
   for (const { change, error } of out.errors) lines.push(`${change}: ${error.message}`);
   if (out.skipped.length) lines.push(`Not uploaded this time: ${out.skipped.join(', ')}.`);
   if (!lines.length) lines.push('No change to upload: every change of the Hub is as last uploaded.');
+  if (out.languageWarning) lines.push(out.languageWarning);
   return lines.join('\n');
 }
 
 export function formatAddress(result) {
   const head = result.uploaded ? `${result.change} was not in the Hub yet: uploaded it.\n` : '';
-  const refused = result.upload ? refusedLines(result.upload.refused) : [];
-  return [`${head}Hub address of ${result.change}: ${result.url ?? '(no address)'}`, ...refused].join('\n');
+  const upload = result.upload ? [...refusedLines(result.upload.refused), ...languageLines(result.upload)] : [];
+  return [`${head}Hub address of ${result.change}: ${result.url ?? '(no address)'}`, ...upload].join('\n');
 }
 
 export function formatStatus(status) {

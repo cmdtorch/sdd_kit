@@ -9,6 +9,9 @@ import { request } from 'node:http';
 import { startFakeHub, refusedUrl, runProcess } from './helpers/fake-hub.mjs';
 import {
   hubConfig,
+  CLIENT_LANGUAGES,
+  readClientLanguage,
+  clientLanguageWarning,
   NOT_CONFIGURED,
   HUB_API_VERSION,
   HUB_ENDPOINTS,
@@ -22,6 +25,9 @@ import {
   markPulled,
   markArchived,
 } from '../kit/openspec/tooling/lib/hub-client.mjs';
+
+// The developer's own Hub settings never reach a test or a process it starts.
+for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'tok-5ecret-81f2';
@@ -226,6 +232,87 @@ describe('Hub client', () => {
 
     const listed = HUB_ENDPOINTS.map((e) => `${e.method} ${e.path}`);
     assert.deepEqual([...listed].sort(), [...called].sort(), 'HUB_ENDPOINTS differs from the calls the client makes');
+  });
+});
+
+describe('the client language', () => {
+  // @scenario hub/translation :: Contract describes the translation fields
+  test('docs/hub-api.md describes clientLanguage and translation as optional, asked as the original, API version 1', () => {
+    const doc = readFileSync(join(REPO, 'docs/hub-api.md'), 'utf8');
+    const flat = doc.replace(/\s+/g, ' ');
+    assert.match(doc, /^API version: \*\*1\*\*\.$/m);
+    assert.match(flat, /The fields are only added, so the API version stays 1\./);
+    assert.match(flat, /`SDD_HUB_CLIENT_LANGUAGE` is optional .*? It does not switch the module on or off\./);
+
+    const start = doc.indexOf('### `POST /api/v1/changes/{change}/upload`');
+    const upload = doc.slice(start, doc.indexOf('### `PUT /api/v1/blobs/{sha256}`', start));
+    const uploadFlat = upload.replace(/\s+/g, ' ');
+    assert.match(uploadFlat, /Both fields are optional: - `clientLanguage` .*? - `translation` /);
+    assert.match(uploadFlat, /The question's own `text`, `why` and `options` always stay the original/);
+    assert.match(uploadFlat, /The Hub shows the client the `translation` of a question when the latest upload holds one, else the original\. A question may be put on a link in both cases\./);
+    assert.match(uploadFlat, /Each upload replaces the client language and the translations of the previous one\./);
+
+    const examples = [...upload.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]));
+    const example = examples.find((e) => 'clientLanguage' in e);
+    assert.ok(example, 'no example with clientLanguage');
+    assert.equal(example.clientLanguage, 'az');
+    const [translated, untranslated] = example.questions;
+    assert.deepEqual(Object.keys(translated.translation), ['text', 'why', 'options']);
+    assert.deepEqual(translated.translation.options.map((o) => o.letter), translated.options.map((o) => o.letter));
+    assert.notEqual(translated.translation.text, translated.text);
+    assert.match(translated.text, /\(select all that apply\)/);
+    assert.doesNotMatch(translated.translation.text, /select all that apply/);
+    assert.equal(untranslated.translation, null);
+    const plain = examples.find((e) => !('clientLanguage' in e));
+    assert.ok(plain.questions.every((q) => !('translation' in q)), 'an upload without a language shows a translation');
+
+    assert.match(flat, /`asked` always holds the original, even when the client saw the translation/);
+    assert.doesNotMatch(flat, /as the client saw them/);
+  });
+
+  test('readClientLanguage tells not set, known (lower case) and unknown (the trimmed value) apart', () => {
+    const read = (value) => readClientLanguage({ SDD_HUB_CLIENT_LANGUAGE: value });
+    const notSet = { clientLanguage: null, unknownLanguage: null };
+    assert.deepEqual(CLIENT_LANGUAGES, ['az', 'ru', 'en']);
+    assert.deepEqual(readClientLanguage({}), notSet);
+    for (const value of ['', '  ', '${SDD_HUB_CLIENT_LANGUAGE:-}', '${SDD_HUB_CLIENT_LANGUAGE}']) assert.deepEqual(read(value), notSet, JSON.stringify(value));
+    for (const [value, language] of [['az', 'az'], ['AZ', 'az'], [' ru ', 'ru'], ['En', 'en']]) {
+      assert.deepEqual(read(value), { clientLanguage: language, unknownLanguage: null }, JSON.stringify(value));
+    }
+    assert.deepEqual(read('de'), { clientLanguage: null, unknownLanguage: 'de' });
+    assert.deepEqual(read(' De-AT '), { clientLanguage: null, unknownLanguage: 'De-AT' });
+    assert.deepEqual(read('constructor'), { clientLanguage: null, unknownLanguage: 'constructor' });
+  });
+
+  test('hubConfig carries the language, which never switches the module', () => {
+    const env = { SDD_HUB_URL: 'http://h', SDD_HUB_TOKEN: TOKEN };
+    const base = { url: 'http://h', token: TOKEN, timeScale: 1 };
+    assert.deepEqual(hubConfig(env), { ...base, clientLanguage: null, unknownLanguage: null });
+    assert.deepEqual(hubConfig({ ...env, SDD_HUB_CLIENT_LANGUAGE: 'AZ' }), { ...base, clientLanguage: 'az', unknownLanguage: null });
+    assert.deepEqual(hubConfig({ ...env, SDD_HUB_CLIENT_LANGUAGE: 'de' }), { ...base, clientLanguage: null, unknownLanguage: 'de' });
+    assert.equal(hubConfig({ SDD_HUB_CLIENT_LANGUAGE: 'az' }), null);
+    assert.equal(hubConfig({ SDD_HUB_URL: 'http://h', SDD_HUB_CLIENT_LANGUAGE: 'az' }), null);
+  });
+
+  test('the warning is one short line that names the variable, the value and the allowed values, never the token', () => {
+    assert.equal(
+      clientLanguageWarning('de', TOKEN),
+      'SDD_HUB_CLIENT_LANGUAGE has the unknown value "de" (allowed: az, ru, en); questions go to the Hub without translations',
+    );
+    const oneLine = (text) => assert.doesNotMatch(text, /[\p{Cc}\p{Zl}\p{Zp}]/u);
+    const broken = clientLanguageWarning('d\r\ne\u2028f\u001b[31mg\th', TOKEN);
+    oneLine(broken);
+    assert.ok(broken.includes('"d e f [31mg h"'), broken);
+    const long = clientLanguageWarning('x'.repeat(5000), TOKEN);
+    assert.ok(long.includes(`"${'x'.repeat(40)}…"`), long);
+    assert.ok(long.length < 200, `${long.length} characters`);
+    // the token is replaced before the value is cut, so no part of it is left at the cut
+    for (const value of [TOKEN, `a ${TOKEN} b ${TOKEN}`, `${'x'.repeat(35)}${TOKEN}`]) {
+      const text = clientLanguageWarning(value, TOKEN);
+      oneLine(text);
+      assert.ok(!text.includes(TOKEN.slice(0, 5)), text);
+      assert.ok(text.includes('***'), text);
+    }
   });
 });
 

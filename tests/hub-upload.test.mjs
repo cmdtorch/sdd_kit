@@ -21,6 +21,9 @@ import {
   readRecord,
 } from '../kit/openspec/tooling/lib/hub-sync.mjs';
 
+// The developer's own Hub settings never reach a test or a process it starts.
+for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
+
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HUB_BIN = join(REPO, 'kit', 'openspec', 'tooling', 'bin', 'hub.mjs');
 const KIT_VERSION = JSON.parse(readFileSync(join(REPO, 'kit', 'openspec', 'tooling', 'kit.json'), 'utf8')).kitVersion;

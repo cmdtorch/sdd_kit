@@ -15,15 +15,16 @@ will meet.
 | test-run guard | before a shell command | keeps a long full test suite in the background and out of implementation subagents |
 | archive gate | before the archive | **blocks** the archive until the change is complete |
 | pruning reminder | after a successful archive | tells the agent to prune the archived change's E2E tests; never blocks |
-| Hub upload | the agent ends its turn, with the Hub on | uploads the changes whose files changed to the Hub, and marks archived changes there; never blocks and never writes a file |
-| Hub answers | session start and each message, with the Hub on | tells the agent which changes have client answers not pulled yet; never blocks and never writes a file |
+| Hub upload | the agent ends its turn, with the Hub on | uploads the changes whose files or client language changed to the Hub, with the saved translations, and marks archived changes there; never blocks and never writes a file |
+| Hub answers | session start and each message, with the Hub on | tells the agent which changes have client answers not pulled yet and, with your message, which questions have no translation into the client's language; never blocks and never writes a file |
 
 The test-run guard judges only the full-suite command of `openspec/test-commands.md`. The other test-run rules
 (output in a log file, a subagent's foreground runs with a 10-minute limit, the quick check) are rules the agent
 reads, not hooks.
 
 The two Hub hooks do nothing unless `SDD_HUB_URL` and `SDD_HUB_TOKEN` are set. A Hub that is down or slow costs
-a few seconds and one line of notice per session.
+a few seconds and one line of notice per session. The translation notice comes only when `SDD_HUB_CLIENT_LANGUAGE`
+is `az`, `ru` or `en`, and names each question once per session, unless the question changed since.
 
 ## What the archive gate needs
 

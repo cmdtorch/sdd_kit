@@ -60,7 +60,7 @@ What the installer does:
    every artifact in one pass and so skips the question rounds. The skills go into the project only: one copy in
    `.agents/skills/<skill>/` and a link `.claude/skills/<skill>` to it. Nothing is written into your home folder.
 7. Registers the kit's Hub MCP server `sdd-hub` in `.mcp.json` (created when the project has none). Your own MCP
-   servers stay as they are. The entry holds only references to the two Hub variables, never their values (see
+   servers stay as they are. The entry holds only references to the three Hub variables, never their values (see
    [The Hub](#the-hub-optional)).
 8. Ends with a self-check (`lint-kit`).
 
@@ -78,21 +78,36 @@ export SDD_HUB_URL=https://hub.example.com   # the address of your Hub
 export SDD_HUB_TOKEN=...                      # a token of this project, from the Hub
 ```
 
-Never write the token into a file of the repository. `.mcp.json` passes both variables to the MCP server as
-references (`${SDD_HUB_URL:-}`), so Claude Code reads them from your environment when it starts the server. With
-either variable missing the Hub hooks do nothing and every Hub tool answers "Hub is not configured: set SDD_HUB_URL
+A third variable is optional. It names the language the client reads:
+
+```bash
+export SDD_HUB_CLIENT_LANGUAGE=az             # az, ru or en, in any letter case
+```
+
+With it, the agent translates the questions and the client sees them in that language
+([workflow](workflow.md#client-answers-through-the-hub-optional)). Without it, the client sees the questions as they
+are in `clarifications.md`. Any other value gives one warning and the questions go to the Hub without translations.
+This variable never switches the Hub on or off. Set the same value for every developer of the project: each upload
+replaces the language and the translations of the one before. The Hub itself must support translations; an older
+Hub shows the original questions.
+
+Never write the token into a file of the repository. `.mcp.json` passes the three variables to the MCP server as
+references (`${SDD_HUB_URL:-}`, `${SDD_HUB_TOKEN:-}`, `${SDD_HUB_CLIENT_LANGUAGE:-}`), so Claude Code reads them from
+your environment when it starts the server; restart Claude Code after you change one. With `SDD_HUB_URL` or
+`SDD_HUB_TOKEN` missing the Hub hooks do nothing and every Hub tool answers "Hub is not configured: set SDD_HUB_URL
 and SDD_HUB_TOKEN".
 
 The first time Claude Code opens the project after `.mcp.json` gained `sdd-hub`, it asks whether to use the
 project's MCP server `sdd-hub`. Approve it: the server runs locally from `openspec/tooling/bin/hub-mcp.mjs` and
-gives the agent the tools `hub_upload`, `hub_url`, `hub_status`, `hub_pull` and `hub_settle`. Without the approval
-the agent cannot call them; the same actions stay available in a terminal as
-`node openspec/tooling/bin/hub.mjs <upload|url|status|pull|settle|pending>`. `/mcp` in Claude Code shows the
+gives the agent the tools `hub_upload`, `hub_url`, `hub_status`, `hub_pull`, `hub_translate` and `hub_settle`. Without
+the approval the agent cannot call them; the same actions stay available in a terminal as
+`node openspec/tooling/bin/hub.mjs <upload|url|status|pull|translate|settle|pending>`. `/mcp` in Claude Code shows the
 server and its state.
 
-`node openspec/tooling/bin/doctor.mjs` prints a `hub` line (`off` without the variables; with them, whether the
-Hub answers and takes the token) and an `.mcp.json` line that warns when `sdd-hub` is not registered; the fix is
-the kit update.
+`node openspec/tooling/bin/doctor.mjs` prints a `hub` line (`off` without the address and the token; with them,
+whether the Hub answers and takes the token) and an `.mcp.json` line that warns when `sdd-hub` is not registered; the
+fix is the kit update. A `hub language` line appears only as a warning, when `SDD_HUB_CLIENT_LANGUAGE` is set to
+something other than `az`, `ru` or `en`.
 
 ## Meta-repositories
 
@@ -149,7 +164,8 @@ npx github:cmdtorch/sdd_kit#v<version> status      # version, edited files, hook
 - Kit files you did not edit are replaced; files the new version no longer ships are removed.
 - Kit files you edited are kept and reported. `--force` replaces them and keeps a `.sdd-kit-backup` copy.
 - Files that are not the kit's are never touched.
-- The `sdd-hub` entry of `.mcp.json` is added again if it was deleted; your own servers stay as they are.
+- The `sdd-hub` entry of `.mcp.json` is added again if it was deleted, and brought up to date if an older kit wrote
+  it; your own servers stay as they are.
 - Read the [changelog](../../CHANGELOG.md) before a MAJOR update.
 
 ### Upgrading to kit 0.14.0 (OpenSpec 2.4.1)
@@ -219,6 +235,7 @@ npx github:cmdtorch/sdd_kit#v<version> uninstall
 | check-traceability: "marker names unknown scenario" in docs or sample code | list those paths in `openspec/markers-ignore`, one pattern per line (`docs/`, `**/examples`) |
 | doctor: "the Hub MCP server sdd-hub is not registered" | `.mcp.json` lost the entry, or is missing; run the kit `update`. If `.mcp.json` is not valid JSON, fix it first |
 | doctor: "hub: Hub could not be reached" or "rejected the token" | check `SDD_HUB_URL` and `SDD_HUB_TOKEN`; until then the hooks skip the Hub and the tools answer with an error |
+| doctor: "SDD_HUB_CLIENT_LANGUAGE has the unknown value …" | set it to `az`, `ru` or `en`, or remove it; until then the client sees the original questions |
 | update: "the update stopped: active changes use a test-case schema …" | archive each named change first, or switch it to `clarify` and delete its `test-cases.md` (see [Upgrading to kit 0.12.0](#upgrading-to-kit-0120-test-case-schemas-removed)), then run `update` again |
 | doctor: "kit files edited" | intended edits stay yours. Otherwise `update --force` restores them, with backups |
 | "answers-gate: … belongs to the OpenSpec of the clone …" | a clone's own `openspec/` is not edited from the meta-repository root. Start a session in the clone to work on it |
