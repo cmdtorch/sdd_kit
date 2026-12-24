@@ -35,7 +35,7 @@
     "openspec/tooling/bin/doctor.mjs": "5440eb776e3c2b336195fcc92e5debf3a0339b6986ccdf6243c8cb20cfec6321",
     "openspec/tooling/bin/e2e-prune.mjs": "d2862e137fcdfaaeb8e5019bdf2e1fd7192365bdf01069f57b6701d5e7dcb9d9",
     "openspec/tooling/bin/e2e-run.mjs": "3fb635a9f60ab9978e0b298be3474a9cacfa962b45245f678587af227a6003e8",
-    "openspec/tooling/bin/hub-mcp.mjs": "2976f66f231e29191720ef93a0eb29ce529bb5bcc68a5d7d3ec3540da53d3535",
+    "openspec/tooling/bin/hub-mcp.mjs": "df6273b660645efce353ac70a1d1909a041261387bf59813c1f56ae1c771a34a",
     "openspec/tooling/bin/hub.mjs": "3f60709f698d688f49cad14a65640ef1e982ec4c44f8cd74ff63a58d0d139c1e",
     "openspec/tooling/bin/openspec.mjs": "f5ea205d06747e1bc4a4c00f625af773f339256efbb4dd4eda3a317a75e1947e",
     "openspec/tooling/bin/planning.mjs": "a716c311500942955d006095e53cc4d4f190157298fd8f8d07e80a54681c2cc8",

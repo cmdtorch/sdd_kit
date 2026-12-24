@@ -8,8 +8,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { startFakeHub, refusedUrl, runProcess } from './helpers/fake-hub.mjs';
+import { serve } from '../kit/openspec/tooling/bin/hub-mcp.mjs';
 
 // The developer's own Hub settings never reach a test or a process it starts.
 for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
@@ -193,6 +195,19 @@ describe('the protocol', () => {
     const tool = await callTool(server, 'hub_delete', { change: CHANGE });
     assert.equal(tool.error.code, -32602);
     await server.close();
+  });
+
+  test('a message ends at \\n only: U+2028 and U+2029 stay in the text, bytes may come one by one, the last \\n may lack', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const served = serve({ input, output, env: {} });
+    const ids = ['ə\u2028ь\u2029\u0085end', 'after \\r\\n', 'last'];
+    const [first, second, last] = ids.map((id) => JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' }));
+    for (const byte of Buffer.from(`${first}\n${second}\r\n\n${last}`, 'utf8')) input.write(Buffer.from([byte]));
+    input.end();
+    await served;
+    const answers = output.read().toString('utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(answers, ids.map((id) => ({ jsonrpc: '2.0', id, result: {} })));
   });
 
   test('stdout holds only JSON-RPC lines', async () => {

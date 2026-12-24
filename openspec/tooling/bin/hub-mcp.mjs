@@ -22,7 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 import { parseArgs, isMain } from '../lib/report.mjs';
 import { findRoot } from '../lib/project.mjs';
 import { NOT_CONFIGURED, hubConfig } from '../lib/hub-client.mjs';
@@ -207,8 +207,7 @@ export function serve({ input = process.stdin, output = process.stdout, env = pr
     if (response) output.write(`${JSON.stringify(response)}\n`);
   };
   const pending = new Set();
-  const rl = createInterface({ input, crlfDelay: Infinity });
-  rl.on('line', (line) => {
+  const onLine = (line) => {
     if (!line.trim()) return;
     let msg;
     try {
@@ -220,8 +219,27 @@ export function serve({ input = process.stdin, output = process.stdout, env = pr
     const job = handleMessage(msg, ctx).then(write, (err) => log('unexpected failure:', err?.stack ?? String(err)));
     pending.add(job);
     job.finally(() => pending.delete(job));
+  };
+  // Lines end at \n only. Not node:readline: since Node 24 it also ends a line at U+2028 and U+2029, which JSON allows
+  // inside a text, for example of a translation.
+  const decoder = new StringDecoder('utf8');
+  let rest = '';
+  input.on('data', (chunk) => {
+    const lines = (rest + (typeof chunk === 'string' ? chunk : decoder.write(chunk))).split('\n');
+    rest = lines.pop();
+    lines.forEach(onLine);
   });
-  return new Promise((done) => rl.on('close', () => Promise.allSettled([...pending]).then(() => done())));
+  return new Promise((done) => {
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      onLine(rest + decoder.end()); // a last line without \n
+      Promise.allSettled([...pending]).then(() => done());
+    };
+    input.on('end', end);
+    input.on('close', end);
+  });
 }
 
 if (isMain(import.meta.url)) {
