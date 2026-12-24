@@ -41,6 +41,13 @@ describe('hub protocol: the file', () => {
 });
 
 describe('hub/tools: the agent follows the Hub rules', () => {
+  test('the tool table has a row for every tool of the server, with its command', () => {
+    for (const [name, { command }] of Object.entries(TOOLS)) {
+      assert.match(raw(), new RegExp(`^\\| \`${name}\` \\| \`${command} --change <change>`, 'm'), name);
+    }
+    assert.match(raw(), /^\| `hub_translate` \| `translate --change <change> --file <json>` \|/m);
+  });
+
   // @scenario hub/tools :: Developer asks for the link
   test('a request for the Hub link of a change is answered with the address the hub_url tool returns', () => {
     assert.match(hub(), /When the developer asks for the Hub link of a change, call `hub_url` with the change name and answer with the address it returns/);
@@ -97,5 +104,50 @@ describe('hub/upload: which changes are uploaded', () => {
   // @scenario hub/upload :: Clarify change with questions
   test('the hook uploads every active change on the clarify schema with a clarifications.md', () => {
     assert.match(hub(), /At the end of each turn a hook uploads every active change on the `clarify` schema with a `clarifications\.md` whose files changed/);
+  });
+});
+
+describe('hub/translation: the agent translates the questions', () => {
+  // the rules live in their own section, so a phrase elsewhere in the file does not satisfy them
+  const rules = () => {
+    const section = raw().split(/^## /m).find((s) => /^5\. Translating the questions$/m.test(s));
+    assert.ok(section, 'hub.md has no section "5. Translating the questions"');
+    return flat(section);
+  };
+
+  // @scenario hub/translation :: Rules for translating
+  test('questions are translated with hub_translate in the turn that wrote or changed them, answers never', () => {
+    assert.match(rules(), /Applies only while `SDD_HUB_CLIENT_LANGUAGE` is set to `az`, `ru` or `en`/);
+    // when: the same turn, every round, follow-ups, whatever the answer mode
+    assert.match(rules(), /In the turn in which you wrote or changed a question, translate it with `hub_translate` before the turn ends/);
+    assert.match(rules(), /in every round \(Main, Technical, Apply and the rounds of older changes\), for follow-ups, and in every answer mode/);
+    // what: every part of the question
+    assert.match(rules(), /Translate the question text, the `Why this is asked:` text and every option, `X\. Other` included/);
+    // how
+    assert.match(rules(), /Keep the meaning, the option letters, names, numbers and terms/);
+    assert.match(rules(), /Leave out the mark `\(select all that apply\)`/);
+    assert.match(rules(), /A question already written in the client's language is passed as it is/);
+    // never
+    assert.match(rules(), /Never translate an answer, the team's or the client's, nor the client's free text/);
+    assert.match(rules(), /`clarifications\.md` stays in its own language: never change it for a translation/);
+    // the tool and the command the rules name take what the rules say
+    assert.deepEqual(TOOLS.hub_translate.inputSchema.required, ['change', 'translations']);
+  });
+
+  test('translations are saved only by the tool, and a command file stays outside the change', () => {
+    assert.match(rules(), /Never write into `translations\/` by hand/);
+    assert.match(rules(), /write the JSON file for `--file` outside the change folder/);
+  });
+
+  test('an error, a notice and an unknown language each have a rule', () => {
+    assert.match(rules(), /When `hub_translate` answers with an error, nothing was saved: fix the questions it names and call it again/);
+    assert.match(rules(), /When a notice or an upload result names questions without a translation, translate them before any other work of that change/);
+    assert.match(rules(), /unknown value of `SDD_HUB_CLIENT_LANGUAGE`: pass it on to the developer once and do not translate/);
+  });
+
+  test('what the kit does by itself names the client language and the notice', () => {
+    const own = flat(raw().split(/^## /m).find((s) => s.startsWith('1. ')));
+    assert.match(own, /whose files changed, or whose client language changed, since its last upload/);
+    assert.match(own, /before each developer message it also names the questions without a current translation/);
   });
 });

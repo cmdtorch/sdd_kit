@@ -587,7 +587,11 @@ describe('the Hub MCP server in .mcp.json', () => {
   const SDD_HUB = {
     command: 'node',
     args: ['${CLAUDE_PROJECT_DIR:-.}/openspec/tooling/bin/hub-mcp.mjs'],
-    env: { SDD_HUB_URL: '${SDD_HUB_URL:-}', SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}' },
+    env: {
+      SDD_HUB_URL: '${SDD_HUB_URL:-}',
+      SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}',
+      SDD_HUB_CLIENT_LANGUAGE: '${SDD_HUB_CLIENT_LANGUAGE:-}',
+    },
   };
   const servers = (root) => JSON.parse(read(root, '.mcp.json')).mcpServers;
   const withPostgres = (root) => writeFileSync(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { postgres: POSTGRES } }, null, 2) + '\n');
@@ -624,6 +628,32 @@ describe('the Hub MCP server in .mcp.json', () => {
     assert.equal(status({ target: root }).mcp, false);
     await install(opts(root, { command: 'update' }));
     assert.deepEqual(servers(root), { postgres: POSTGRES, 'sdd-hub': SDD_HUB });
+  });
+
+  // @scenario hub/tools :: Entry of a new install
+  test('a new install passes the client language to sdd-hub as a reference, next to the address and the token', async () => {
+    const root = pilot();
+    await install(opts(root));
+    assert.deepEqual(servers(root)['sdd-hub'].env, {
+      SDD_HUB_URL: '${SDD_HUB_URL:-}',
+      SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}',
+      SDD_HUB_CLIENT_LANGUAGE: '${SDD_HUB_CLIENT_LANGUAGE:-}',
+    });
+  });
+
+  // @scenario hub/tools :: Update refreshes an older entry
+  test('an ordinary update adds the client language to an older sdd-hub entry and keeps postgres', async () => {
+    const root = pilot();
+    await install(opts(root));
+    const older = {
+      command: 'node',
+      args: ['${CLAUDE_PROJECT_DIR:-.}/openspec/tooling/bin/hub-mcp.mjs'],
+      env: { SDD_HUB_URL: '${SDD_HUB_URL:-}', SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}' },
+    };
+    writeFileSync(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { postgres: POSTGRES, 'sdd-hub': older } }, null, 2) + '\n');
+    const r = await install(opts(root, { command: 'update' }));
+    assert.deepEqual(servers(root), { postgres: POSTGRES, 'sdd-hub': SDD_HUB });
+    assert.deepEqual(r.actions.find((a) => a.step === '.mcp.json'), { step: '.mcp.json', op: 'update' });
   });
 
   // @scenario hub/tools :: Invalid .mcp.json

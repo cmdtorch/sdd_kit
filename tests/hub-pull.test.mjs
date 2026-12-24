@@ -4,6 +4,7 @@
 // change the scenario needs, in the current round format (stamped) or the earlier one (unstamped). No network.
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,8 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { startFakeHub, runProcess, refusedUrl } from './helpers/fake-hub.mjs';
 import { hubConfig } from '../kit/openspec/tooling/lib/hub-client.mjs';
 import { formatClientAnswer, pullAnswers, settleAnswer, pendingChanges, formatPull } from '../kit/openspec/tooling/lib/hub-pull.mjs';
+import { uploadToHub } from '../kit/openspec/tooling/lib/hub-sync.mjs';
 import { parseClarifications, roundStatus, isBlankAnswer } from '../kit/openspec/tooling/lib/clarifications.mjs';
 import { writeLockEntry } from '../kit/openspec/tooling/lib/answers-lock.mjs';
+
+// The developer's own Hub settings never reach a test or a process it starts.
+for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HUB_BIN = join(REPO, 'kit', 'openspec', 'tooling', 'bin', 'hub.mjs');
@@ -156,6 +161,34 @@ describe('the pull writes client answers', () => {
     assert.equal(answerLine(root, 3), '[Answer]: B (client)');
     assert.deepEqual(result.written.map((w) => w.question), [3]);
     assert.deepEqual(pulledItems(hub), [{ question: 3, answerId: 'a-q3', synced: 'B (client)' }]);
+  });
+
+  // @scenario hub/translation :: Answer to a translated question
+  test('an answer to a question the client saw translated is written, without a conflict', async () => {
+    const q = QUESTIONS[3];
+    const why = 'это решает правило выгрузки.';
+    const translation = {
+      text: 'Hesabatı kim ixrac edə bilər?',
+      why: 'bu, ixrac qaydasını müəyyən edir.',
+      options: [['A', 'Yalnız mühasiblər'], ['B', 'Bütün əməkdaşlar'], ['C', 'Hələ müəyyən edilməyib'], ['X', 'Digər']].map(([letter, text]) => ({ letter, text })),
+    };
+    const source = createHash('sha256').update(JSON.stringify([q.text, why, q.options])).digest('hex');
+    const root = project({ files: { 'translations/az.json': JSON.stringify({ language: 'az', questions: { 3: { source, ...translation } } }) } });
+    const asked = { text: q.text, options: q.options.map(([letter, text]) => ({ letter, text })) };
+    hubWithAnswers(hub, [clientAnswer(3, { letters: ['B'] }, { asked })]);
+    const azCfg = hubConfig({ SDD_HUB_URL: hub.url, SDD_HUB_TOKEN: TOKEN, SDD_HUB_CLIENT_LANGUAGE: 'az' });
+    await uploadToHub(azCfg, root, CHANGE);
+    assert.deepEqual(uploads(hub)[0].json.questions.find((x) => x.number === 3).translation, translation);
+
+    const result = await pullAnswers(azCfg, root, CHANGE);
+    assert.equal(answerLine(root, 3), '[Answer]: B (client)');
+    assert.deepEqual(result.written.map((w) => w.question), [3]);
+    assert.deepEqual(result.conflicts, []);
+    assert.doesNotMatch(formatPull(result), /conflict/i);
+    // the upload after the pull still carries the translation: an answer is not part of the original
+    const last = uploads(hub).at(-1).json;
+    assert.equal(uploads(hub).length, 2);
+    assert.deepEqual(last.questions.find((x) => x.number === 3).translation, translation);
   });
 
   // @scenario hub/answers :: Choice with a note

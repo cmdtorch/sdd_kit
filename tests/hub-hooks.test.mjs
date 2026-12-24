@@ -1,7 +1,7 @@
 // The Hub hooks (openspec/changes/hub-client-answers, design §5): hub-upload.mjs (Stop: upload the changed changes
 // and resend archive marks; PostToolUse Bash: the archive mark) and hub-answers.mjs (SessionStart and
-// UserPromptSubmit: unpulled client answers and the notices the Stop hook saved). Each hook runs as a process with a
-// Claude Code-shaped input, asynchronously so the fake Hub of tests/helpers/fake-hub.mjs keeps answering. Every test
+// UserPromptSubmit: unpulled client answers, the notices the Stop hook saved and, on a developer message, the
+// questions without a translation). Each hook runs as a process with a Claude Code-shaped input, asynchronously so the fake Hub of tests/helpers/fake-hub.mjs keeps answering. Every test
 // builds a temporary project with the changes it needs. No test uses the network.
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +12,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeHub, runProcess, refusedUrl } from './helpers/fake-hub.mjs';
 import { hubConfig } from '../kit/openspec/tooling/lib/hub-client.mjs';
-import { readRecord, recordPath, changeManifest } from '../kit/openspec/tooling/lib/hub-sync.mjs';
+import { readRecord, recordPath, changeManifest, updateRecord } from '../kit/openspec/tooling/lib/hub-sync.mjs';
 import { pullAnswers } from '../kit/openspec/tooling/lib/hub-pull.mjs';
+
+// The developer's own Hub settings never reach a test or a process it starts.
+for (const k of Object.keys(process.env)) if (k.startsWith('SDD_HUB_')) delete process.env[k];
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOKS = join(REPO, 'kit', 'openspec', 'tooling', 'hooks');
@@ -49,6 +52,26 @@ Why this is asked: это решает правило выгрузки.
 
 [Answer]:
 `;
+
+/** Q3 of CLARIFY in Azerbaijani, as the upload carries it. */
+const Q3_AZ = {
+  text: 'Hesabatı kim ixrac edə bilər?',
+  why: 'bu, ixrac qaydasını müəyyən edir.',
+  options: [
+    { letter: 'A', text: 'Yalnız mühasiblər' },
+    { letter: 'B', text: 'Bütün əməkdaşlar' },
+    { letter: 'C', text: 'Hələ müəyyən edilməyib' },
+    { letter: 'X', text: 'Digər (dəqiqləşdirin)' },
+  ],
+};
+
+/** translations/az.json with Q3_AZ and the hash of the original Q3 of CLARIFY (text, why, options). */
+const Q3_ORIGINAL = [
+  'Кто может выгружать отчёт?',
+  'это решает правило выгрузки.',
+  [['A', 'Только бухгалтеры'], ['B', 'Все сотрудники'], ['C', 'Not yet defined'], ['X', 'Other (please specify)']],
+];
+const AZ_FILE = JSON.stringify({ language: 'az', questions: { 3: { source: sha(JSON.stringify(Q3_ORIGINAL)), ...Q3_AZ } } });
 
 function write(root, rel, content) {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -89,14 +112,15 @@ function snapshot(root) {
   return out;
 }
 
-/** The environment of a hook: the Hub variables of `url` (none when null), CLAUDE_PROJECT_DIR, an optional scale. */
-function envFor(root, url, { scale } = {}) {
+/** The environment of a hook: the Hub variables of `url` (none when null), CLAUDE_PROJECT_DIR, an optional scale and client language. */
+function envFor(root, url, { scale, language } = {}) {
   const env = { ...process.env, CLAUDE_PROJECT_DIR: root };
   delete env.SDD_HUB_URL;
   delete env.SDD_HUB_TOKEN;
   delete env.SDD_HUB_TIME_SCALE;
   if (url) Object.assign(env, { SDD_HUB_URL: url, SDD_HUB_TOKEN: TOKEN });
   if (scale) env.SDD_HUB_TIME_SCALE = String(scale);
+  if (language) env.SDD_HUB_CLIENT_LANGUAGE = language;
   return env;
 }
 
@@ -209,6 +233,105 @@ describe('the upload hook (Stop)', () => {
     const r = await stop(root, envFor(root, hub.url));
     assert.equal(hub.requests.length, 0);
     assert.equal(r.message, '');
+  });
+
+  // @scenario hub/upload :: Nothing changed
+  test('with a client language set and nothing changed the hook makes no request', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files: { 'clarifications.md': CLARIFY, 'translations/az.json': AZ_FILE } });
+    const env = envFor(root, hub.url, { language: 'az' });
+    await stop(root, env);
+    assert.equal(uploads(hub).length, 1);
+    assert.equal(uploads(hub)[0].json.clientLanguage, 'az');
+
+    hub.requests.length = 0;
+    const r = await stop(root, env);
+    assert.equal(hub.requests.length, 0);
+    assert.equal(r.stdout, '');
+  });
+
+  // @scenario hub/upload :: Client language changed
+  test('a language set after the last upload uploads the unchanged change once', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root);
+    await stop(root, envFor(root, hub.url));
+    assert.equal(uploads(hub).length, 1);
+    assert.ok(!('clientLanguage' in uploads(hub)[0].json));
+
+    hub.requests.length = 0;
+    const env = envFor(root, hub.url, { language: 'az' });
+    await stop(root, env);
+    assert.deepEqual(uploads(hub).map((u) => [u.path, u.json.clientLanguage]), [[`/api/v1/changes/${CHANGE}/upload`, 'az']]);
+
+    hub.requests.length = 0;
+    await stop(root, env);
+    assert.equal(hub.requests.length, 0);
+  });
+
+  // @scenario hub/upload :: Client language removed
+  test('a language removed after the last upload uploads the change without the translation fields', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files: { 'clarifications.md': CLARIFY, 'translations/az.json': AZ_FILE } });
+    await stop(root, envFor(root, hub.url, { language: 'az' }));
+    assert.equal(uploads(hub)[0].json.clientLanguage, 'az');
+
+    hub.requests.length = 0;
+    await stop(root, envFor(root, hub.url));
+    assert.deepEqual(uploads(hub).map((u) => u.path), [`/api/v1/changes/${CHANGE}/upload`]);
+    const body = uploads(hub)[0].json;
+    assert.ok(!('clientLanguage' in body));
+    assert.deepEqual(body.questions.map((q) => [q.number, 'translation' in q]), [[3, false], [5, false]]);
+
+    hub.requests.length = 0;
+    await stop(root, envFor(root, hub.url));
+    assert.equal(hub.requests.length, 0);
+  });
+
+  test('a record without a language, and an unknown language, count as not set: nothing is uploaded again', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root);
+    await stop(root, envFor(root, hub.url));
+    updateRecord(root, (record) => {
+      delete record.changes[CHANGE].clientLanguage; // the record of an earlier kit version
+      return record;
+    });
+    hub.requests.length = 0;
+    await stop(root, envFor(root, hub.url));
+    await stop(root, envFor(root, hub.url, { language: 'de' }));
+    assert.equal(hub.requests.length, 0);
+  });
+
+  test('an upload with a new language that failed is made again at the next end of a turn', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root);
+    await stop(root, envFor(root, hub.url));
+    await stop(root, envFor(root, await refusedUrl(), { language: 'az' }));
+    hub.requests.length = 0;
+    await stop(root, envFor(root, hub.url, { language: 'az' }));
+    assert.deepEqual(uploads(hub).map((u) => u.json.clientLanguage), ['az']);
+  });
+
+  // @scenario hub/translation :: Hook sends translations
+  test('a translation saved in the turn is in the upload the hook makes', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root);
+    const env = envFor(root, hub.url, { language: 'az' });
+    await stop(root, env);
+    assert.deepEqual(uploads(hub)[0].json.questions.map((q) => q.translation), [null, null]);
+
+    hub.requests.length = 0;
+    write(root, `openspec/changes/${CHANGE}/translations/az.json`, AZ_FILE);
+    await stop(root, env);
+    assert.equal(uploads(hub).length, 1);
+    const body = uploads(hub)[0].json;
+    assert.equal(body.clientLanguage, 'az');
+    assert.deepEqual(body.questions.map((q) => [q.number, q.translation]), [[3, Q3_AZ], [5, null]]);
   });
 
   // @scenario hub/upload :: Upload failed earlier
@@ -466,6 +589,142 @@ describe('an unsettled question is announced once per session', () => {
   });
 });
 
+describe('the agent is told which questions have no translation', () => {
+  const Q4_TEXT = 'В каком формате нужен отчёт?';
+  /** CLARIFY with a Q4 between Q3 and Q5; AZ_FILE translates Q3 only. */
+  const THREE = CLARIFY.replace('### Q5.', `### Q4. ${Q4_TEXT}\n- A. CSV\n- X. Other (please specify)\n\n[Answer]:\n\n### Q5.`);
+  const Q4_ORIGINAL = [Q4_TEXT, null, [['A', 'CSV'], ['X', 'Other (please specify)']]];
+  const Q5_ORIGINAL = ['Что делать с возвратами?', null, [['A', 'Показывать отдельно'], ['B', 'Не показывать'], ['X', 'Other (please specify)']]];
+  const entry = (original) => ({ source: sha(JSON.stringify(original)), text: 'Tərcümə', why: null, options: original[2].map(([letter]) => ({ letter, text: 'Seçim' })) });
+  const ALL_AZ = JSON.stringify({ language: 'az', questions: { ...JSON.parse(AZ_FILE).questions, 4: entry(Q4_ORIGINAL), 5: entry(Q5_ORIGINAL) } });
+  const files = { 'clarifications.md': THREE, 'translations/az.json': AZ_FILE };
+  const linesOf = (context) => context.split('\n').filter(Boolean);
+
+  // @scenario hub/translation :: Notice with the next message
+  test('the next message gets one line naming add-export with Q4 and Q5 and the translate tool, and no file changes', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files });
+    const env = envFor(root, hub.url, { language: 'az' });
+    await stop(root, env);
+    const before = snapshot(root);
+    hub.requests.length = 0;
+    const { context } = await prompt(root, env);
+    assert.equal(linesOf(context).length, 1, context);
+    assert.match(context, /^sdd-kit hub: .*\baz\b.*add-export: Q4, Q5\./);
+    assert.doesNotMatch(context, /Q3/);
+    assert.match(context, /hub_translate/);
+    assert.match(context, /hub\.mjs translate --change <change> --file <json>/);
+    assert.match(context, /openspec\/protocols\/hub\.md/);
+    assert.ok(!context.includes(Q4_TEXT) && !context.includes(Q5_ORIGINAL[0]), 'no question text');
+    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(hub.requests.map((r) => r.path), ['/api/v1/answers/pending'], 'the notice adds no request');
+  });
+
+  // @scenario hub/translation :: Notice not repeated in the session
+  test('the questions named once are not named with the next message of the session; another session or language names them', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files });
+    const env = envFor(root, hub.url, { language: 'az' });
+    assert.match((await prompt(root, env)).context, /add-export: Q4, Q5\./);
+    assert.equal((await prompt(root, env)).context, '');
+    await stop(root, env);
+    assert.equal((await prompt(root, env)).context, '', 'the Stop hook keeps what was named');
+    assert.match((await prompt(root, env, { session: 'sess-2' })).context, /add-export: Q4, Q5\./);
+    assert.match((await prompt(root, envFor(root, hub.url, { language: 'en' }))).context, /\ben\b.*add-export: Q3, Q4, Q5\./);
+  });
+
+  // @scenario hub/translation :: Original changed after the notice
+  test('a question whose original changed after the notice is named again, alone and once', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files });
+    const env = envFor(root, hub.url, { language: 'az' });
+    assert.match((await prompt(root, env)).context, /add-export: Q4, Q5\./);
+    write(root, `openspec/changes/${CHANGE}/clarifications.md`, THREE.replace(Q4_TEXT, 'В каких форматах нужен отчёт?'));
+    assert.match((await prompt(root, env)).context, /add-export: Q4\./);
+    assert.equal((await prompt(root, env)).context, '');
+  });
+
+  // @scenario hub/translation :: Every question translated
+  test('with a current translation of every question of every change there is no notice', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files: { ...files, 'translations/az.json': ALL_AZ } });
+    addChange(root, 'add-import', { files: { ...files, 'translations/az.json': ALL_AZ } });
+    const env = envFor(root, hub.url, { language: 'az' });
+    assert.equal((await prompt(root, env)).context, '');
+    // the check is live: with one translation gone, that question of that change is named
+    write(root, 'openspec/changes/add-import/translations/az.json', AZ_FILE);
+    const { context } = await prompt(root, env);
+    assert.match(context, /add-import: Q4, Q5\./);
+    assert.doesNotMatch(context, /add-export/);
+  });
+
+  // @scenario hub/translation :: Unknown language noticed once
+  test('an unknown language is noticed with the first message only', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files });
+    const env = envFor(root, hub.url, { language: 'de' });
+    assert.equal((await prompt(root, env, { event: 'SessionStart' })).context, '', 'not at session start');
+    const { context } = await prompt(root, env);
+    assert.equal(linesOf(context).length, 1, context);
+    assert.match(context, /^sdd-kit hub: SDD_HUB_CLIENT_LANGUAGE .*"de".*\baz, ru, en\b/);
+    assert.equal((await prompt(root, env)).context, '');
+  });
+
+  test('the notice and the language warning come when the Hub is unreachable too', async () => {
+    const root = project();
+    addChange(root, CHANGE, { files });
+    const url = await refusedUrl();
+    const known = linesOf((await prompt(root, envFor(root, url, { language: 'az' }))).context);
+    assert.equal(known.length, 2);
+    assert.match(known[0], /could not be reached/);
+    assert.match(known[1], /add-export: Q4, Q5\./);
+    const unknown = linesOf((await prompt(root, envFor(root, url, { language: 'de' }), { session: 'sess-2' })).context);
+    assert.equal(unknown.length, 2);
+    assert.match(unknown[0], /could not be reached/);
+    assert.match(unknown[1], /SDD_HUB_CLIENT_LANGUAGE/);
+  });
+
+  test('a session start gets no notice about translations and leaves it to the first message', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files });
+    const env = envFor(root, hub.url, { language: 'az' });
+    assert.equal((await prompt(root, env, { event: 'SessionStart' })).context, '');
+    assert.match((await prompt(root, env)).context, /add-export: Q4, Q5\./);
+  });
+
+  test('one line names every change; a change that cannot be read hides nothing', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, 'a-broken', { files: {} });
+    mkdirSync(join(root, 'openspec', 'changes', 'a-broken', 'clarifications.md')); // reading it fails
+    addChange(root, CHANGE, { files });
+    addChange(root, 'add-import');
+    const { context } = await prompt(root, envFor(root, hub.url, { language: 'az' }));
+    assert.equal(linesOf(context).length, 1, context);
+    assert.match(context, /: add-export: Q4, Q5; add-import: Q3, Q5\./);
+    assert.doesNotMatch(context, /a-broken/);
+  });
+
+  test('without a language the session data has no new field; a malformed one in the record is tolerated', async () => {
+    const root = project();
+    hubWithStore(hub);
+    addChange(root, CHANGE, { files });
+    assert.equal((await prompt(root, envFor(root, hub.url))).context, '');
+    assert.deepEqual(Object.keys(readRecord(root).sessions['sess-1']).sort(), ['at', 'named', 'saved', 'shown', 'start']);
+    updateRecord(root, (record) => {
+      record.sessions['sess-1'].untranslated = 'broken';
+      return record;
+    });
+    assert.match((await prompt(root, envFor(root, hub.url, { language: 'az' }))).context, /add-export: Q4, Q5\./);
+  });
+});
+
 describe('a Hub that is off, down or slow never blocks the agent', () => {
   // @scenario hub/api-contract :: Neither variable set
   test('with neither variable set no hook makes a request or shows a notice', async () => {
@@ -479,6 +738,18 @@ describe('a Hub that is off, down or slow never blocks the agent', () => {
     assert.equal(await afterBash(root, env), '');
     assert.equal((await prompt(root, env)).context, '');
     assert.equal((await prompt(root, env, { event: 'SessionStart' })).context, '');
+    assert.equal(hub.requests.length, 0);
+    assert.ok(!existsSync(recordPath(root)), 'no record is written');
+  });
+
+  // @scenario hub/translation :: Language set without the Hub
+  test('with only the client language set no hook makes a request or shows a notice', async () => {
+    const root = project();
+    hubWithStore(hub);
+    const env = envFor(root, null, { language: 'az' });
+    addChange(root);
+    assert.equal((await stop(root, env)).stdout, '');
+    assert.equal((await prompt(root, env)).context, '');
     assert.equal(hub.requests.length, 0);
     assert.ok(!existsSync(recordPath(root)), 'no record is written');
   });

@@ -12,12 +12,16 @@
 export const MCP_FILE = '.mcp.json';
 export const MCP_SERVER = 'sdd-hub';
 
-/** The kit's entry: the server of openspec/tooling/bin/hub-mcp.mjs with the two Hub variables passed through. */
+/** The kit's entry: the server of openspec/tooling/bin/hub-mcp.mjs with the three Hub variables passed through. */
 export function mcpEntry() {
   return {
     command: 'node',
     args: ['${CLAUDE_PROJECT_DIR:-.}/openspec/tooling/bin/hub-mcp.mjs'],
-    env: { SDD_HUB_URL: '${SDD_HUB_URL:-}', SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}' },
+    env: {
+      SDD_HUB_URL: '${SDD_HUB_URL:-}',
+      SDD_HUB_TOKEN: '${SDD_HUB_TOKEN:-}',
+      SDD_HUB_CLIENT_LANGUAGE: '${SDD_HUB_CLIENT_LANGUAGE:-}',
+    },
   };
 }
 
