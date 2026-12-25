@@ -18,8 +18,8 @@ suite, lint and type checks).
 ## Installing into a repository (once, by the team lead)
 
 ```bash
-npx github:cmdtorch/sdd_kit#v0.14.0 install --dry-run   # show the plan, write nothing
-npx github:cmdtorch/sdd_kit#v0.14.0 install
+npx github:cmdtorch/sdd_kit#v0.15.0 install --dry-run   # show the plan, write nothing
+npx github:cmdtorch/sdd_kit#v0.15.0 install
 ```
 
 Always name a release tag (`#v0.5.0`): without one, npx installs whatever is on `main`. Releases and their notes:
@@ -174,7 +174,7 @@ Kit 0.14.0 is pinned to OpenSpec 2.4.1. Until a developer installs it, doctor re
 warns.
 
 1. Every developer runs `npm i -g @fission-ai/openspec@2.4.1`.
-2. In the project: `npx github:cmdtorch/sdd_kit#v0.14.0 update`, review the diff and commit it.
+2. In the project: `npx github:cmdtorch/sdd_kit#v<version> update`, review the diff and commit it.
 
 ### Upgrading to kit 0.12.0 (test-case schemas removed)
 
