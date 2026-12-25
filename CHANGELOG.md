@@ -5,7 +5,7 @@ MAJOR — a change a project must act on (format of an artifact, a gate that blo
 MINOR — new capability, backwards compatible; PATCH — fixes.
 Before 1.0.0 a breaking change raises MINOR (0.2 → 0.3) and is marked **Breaking**.
 
-## Unreleased
+## 0.15.0 — 2026-12-25
 
 **Questions in the client's language.** The client can read the questions of a change in the Hub in Azerbaijani,
 Russian or English, while `clarifications.md` stays in the team's language. Off by default: without the new variable
@@ -28,8 +28,8 @@ nothing changes, the upload included.
 **The Hub must support the new fields** to show the translations. A Hub without this support shows the original
 questions.
 
-Upgrading: an ordinary kit `update`, then review the diff (`.mcp.json` included) and commit it. Set the variable only
-where the client needs another language.
+Upgrading from 0.14.0: in each project run `npx github:cmdtorch/sdd_kit#v0.15.0 update`, review the diff (`.mcp.json`
+included) and commit it. Set the variable only where the client needs another language.
 
 **Repository only (not shipped in the kit):** two fixes of the test bench, found by its first full run.
 

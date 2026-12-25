@@ -13,7 +13,7 @@ reaches a project. It is plain Node.js 22 with no dependencies, like `profiler/`
 - The `claude` CLI, logged in. Each run costs real tokens on that account.
 - Node.js 22 or later, and `npm`.
 - The OpenSpec CLI that the kit under test pins (`openspecVersion` in `kit/openspec/tooling/kit.json`; 2.4.1 for
-  kit 0.14.0, 2.2.0 for older kits), first on `PATH`. The bench reads the change state with `openspec status`,
+  kit 0.14.0 and later, 2.2.0 for older kits), first on `PATH`. The bench reads the change state with `openspec status`,
   and the installed kit calls it too.
 - Playwright browsers for `@playwright/test` 1.63.0 in the machine's Playwright cache. `npm install` in a project
   copy does not download browsers. If the cache does not have them, run `npx playwright@1.63.0 install chromium` once.
